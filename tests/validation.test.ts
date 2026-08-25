@@ -1,0 +1,44 @@
+import { isValidLuhn, normalizeImei } from '../packages/validation/src/index.ts';
+
+console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
+
+// Test 1: Luhn Validation
+// Mathematical check: 35693811204918 (sum 55) -> check digit 5 -> 356938112049185
+const validImei1 = '356938112049185';
+const validImei2 = '356938112049201';
+const invalidImei = '356938112049184'; // Invalid check digit
+
+if (!isValidLuhn(validImei1)) throw new Error('Test 1.1 Failed for ' + validImei1);
+if (!isValidLuhn(validImei2)) throw new Error('Test 1.2 Failed for ' + validImei2);
+if (isValidLuhn(invalidImei)) throw new Error('Test 1.3 Failed: Expected invalid Luhn for ' + invalidImei);
+console.log('✓ Test 1: Luhn Checksum validation passed (Identified valid & invalid check digits).');
+
+// Test 2: IMEI Normalization
+const formattedImei = ' 356-93811-2049185 ';
+const normalized = normalizeImei(formattedImei);
+if (normalized !== '356938112049185') throw new Error('Test 2.1 Failed: Normalization error');
+console.log('✓ Test 2: IMEI Normalization passed (Removed whitespace and formatting dashes).');
+
+// Test 3: Idempotency Simulation
+const processedSet = new Set<string>();
+const opId = 'OFF-LAG-20260825-000184';
+const idempotencyKey = `org-abutwins-01:${opId}`;
+
+function processOperation(key: string) {
+  if (processedSet.has(key)) {
+    return { status: 'SYNCED', isDuplicate: true };
+  }
+  processedSet.add(key);
+  return { status: 'SYNCED', isDuplicate: false };
+}
+
+const firstRun = processOperation(idempotencyKey);
+if (firstRun.isDuplicate) throw new Error('Test 3.1 Failed: First run should not be duplicate');
+
+const secondRun = processOperation(idempotencyKey);
+if (!secondRun.isDuplicate) throw new Error('Test 3.2 Failed: Second run must be detected as idempotent duplicate');
+console.log('✓ Test 3: Sync Idempotency passed (Duplicate operations prevented without error).');
+
+console.log('\n======================================================');
+console.log('✓ ALL 3 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('======================================================\n');

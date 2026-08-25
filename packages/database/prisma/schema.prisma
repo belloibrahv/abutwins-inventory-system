@@ -1,0 +1,549 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// 1. Multi-Tenancy, Organizations & Locations
+// ----------------------------------------------------
+model Organization {
+  id              String   @id @default(uuid())
+  name            String
+  code            String   @unique
+  primaryCurrency String   @default("NGN")
+  timeZone        String   @default("Africa/Lagos")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  users            User[]
+  locations        Location[]
+  products         Product[]
+  devices          Device[]
+  inventoryBalances InventoryBalance[]
+  stockMovements   StockMovement[]
+  purchaseOrders   PurchaseOrder[]
+  goodsReceipts    GoodsReceipt[]
+  transfers        Transfer[]
+  salesOrders      SalesOrder[]
+  customers        Customer[]
+  returns          ReturnRecord[]
+  repairs          RepairTicket[]
+  inventoryCounts  InventoryCount[]
+  syncOperations   SyncOperation[]
+  syncConflicts    SyncConflict[]
+  auditEvents      AuditEvent[]
+}
+
+model Location {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  code           String
+  type           String   // WAREHOUSE, STORE, REPAIR_CENTER, RETURNS_CENTER, TRANSIT_HUB, VIRTUAL
+  address        String?
+  city           String   @default("Lagos")
+  state          String   @default("Lagos")
+  isVirtual      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  devices        Device[]
+  inventoryBalances InventoryBalance[]
+  outgoingTransfers Transfer[] @relation("FromLocation")
+  incomingTransfers Transfer[] @relation("ToLocation")
+  destinationPOs PurchaseOrder[]
+  goodsReceipts  GoodsReceipt[]
+  salesOrders    SalesOrder[]
+  inventoryCounts InventoryCount[]
+
+  @@unique([organizationId, code])
+}
+
+// ----------------------------------------------------
+// 2. Identity, Users, Roles & Permissions
+// ----------------------------------------------------
+model User {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  email          String   @unique
+  passwordHash   String
+  role           String   // SUPER_ADMIN, ADMIN, INVENTORY_MANAGER, WAREHOUSE_MANAGER, STORE_MANAGER, SALES_STAFF, TECHNICIAN, AUDITOR, etc.
+  permissions    String[] // Array of permission strings e.g. ["products.view", "devices.create"]
+  assignedLocationIds String[] @default([])
+  isActive       Boolean  @default(true)
+  mfaEnabled     Boolean  @default(false)
+  avatarUrl      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  auditEvents    AuditEvent[]
+}
+
+// ----------------------------------------------------
+// 3. Product Catalog
+// ----------------------------------------------------
+model Brand {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  slug      String    @unique
+  logoUrl   String?
+  products  Product[]
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  slug      String    @unique
+  parentId  String?
+  products  Product[]
+}
+
+model Product {
+  id                  String   @id @default(uuid())
+  organizationId      String
+  brandId             String
+  categoryId          String
+  name                String
+  slug                String
+  sku                 String
+  barcode             String?
+  description         String?
+  isSerialized        Boolean  @default(true)
+  specs               Json?    // { storage: "256GB", color: "Natural Titanium" }
+  defaultCostPrice    Float    @default(0)
+  defaultSellingPrice Float    @default(0)
+  lowStockThreshold   Int      @default(5)
+  imageUrl            String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand               Brand        @relation(fields: [brandId], references: [id])
+  category            Category     @relation(fields: [categoryId], references: [id])
+  devices             Device[]
+  inventoryBalances   InventoryBalance[]
+  stockMovements      StockMovement[]
+
+  @@unique([organizationId, sku])
+}
+
+// ----------------------------------------------------
+// 4. Serialized Device Model & History
+// ----------------------------------------------------
+model Device {
+  id                String   @id @default(uuid())
+  organizationId    String
+  productId         String
+  
+  imei1             String
+  imei2             String?
+  serialNumber      String?
+  barcode           String?
+  
+  status            String   @default("AVAILABLE") // EXPECTED, RECEIVING, AVAILABLE, RESERVED, IN_TRANSIT, AT_STORE, SOLD, RETURNED, INSPECTION, REPAIRING, etc.
+  condition         String   @default("NEW")       // NEW, OPEN_BOX, USED_EXCELLENT, USED_GOOD, USED_FAIR, REFURBISHED, DAMAGED, DEFECTIVE, SCRAP
+  currentLocationId String
+  
+  ownershipType     String   @default("OWNED")     // OWNED, CUSTOMER, SUPPLIER, CONSIGNMENT, THIRD_PARTY
+  
+  purchaseOrderId   String?
+  goodsReceiptId    String?
+  saleOrderId       String?
+  customerId        String?
+  
+  warrantyStart     DateTime?
+  warrantyEnd       DateTime?
+  costPrice         Float    @default(0)
+  sellingPrice      Float    @default(0)
+  
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product           Product      @relation(fields: [productId], references: [id])
+  currentLocation   Location     @relation(fields: [currentLocationId], references: [id])
+  history           DeviceHistory[]
+  repairTickets     RepairTicket[]
+  returns           ReturnRecord[]
+
+  @@unique([organizationId, imei1])
+  @@index([imei1])
+  @@index([serialNumber])
+  @@index([status])
+  @@index([currentLocationId])
+}
+
+model DeviceHistory {
+  id                 String   @id @default(uuid())
+  deviceId           String
+  eventType          String   // RECEIVED, TRANSFERRED, SOLD, RETURNED, INSPECTED, REPAIRED, STATUS_CHANGED
+  fromStatus         String?
+  toStatus           String
+  fromLocationId     String?
+  toLocationId       String?
+  referenceType      String?  // PURCHASE_ORDER, RECEIPT, TRANSFER, SALE, RETURN, REPAIR, COUNT
+  referenceId        String?
+  referenceCode      String?
+  actorUserId        String
+  actorUserName      String
+  reason             String?
+  notes              String?
+  timestamp          DateTime @default(now())
+
+  device             Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+}
+
+// ----------------------------------------------------
+// 5. Inventory Ledger & Balances
+// ----------------------------------------------------
+model InventoryBalance {
+  id                String   @id @default(uuid())
+  organizationId    String
+  productId         String
+  locationId        String
+  quantityOnHand    Int      @default(0)
+  quantityReserved  Int      @default(0)
+  quantityAvailable Int      @default(0)
+  updatedAt         DateTime @updatedAt
+
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product           Product      @relation(fields: [productId], references: [id])
+  location          Location     @relation(fields: [locationId], references: [id])
+
+  @@unique([organizationId, productId, locationId])
+}
+
+model StockMovement {
+  id              String   @id @default(uuid())
+  organizationId  String
+  movementType    String   // RECEIPT, SALE, RETURN, TRANSFER_OUT, TRANSFER_IN, ADJUSTMENT_IN, ADJUSTMENT_OUT, DAMAGE, LOSS, WRITE_OFF, REPAIR_OUT, REPAIR_IN
+  productId       String
+  deviceId        String?
+  imei1           String?
+  fromLocationId  String?
+  toLocationId    String?
+  quantity        Int      @default(1)
+  unitCost        Float    @default(0)
+  referenceType   String
+  referenceId     String
+  referenceCode   String
+  actorUserId     String
+  actorUserName   String
+  reason          String?
+  createdAt       DateTime @default(now())
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  product         Product      @relation(fields: [productId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([deviceId])
+}
+
+// ----------------------------------------------------
+// 6. Purchasing & Receiving
+// ----------------------------------------------------
+model Supplier {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  contactPerson  String?
+  email          String?
+  phone          String?
+  address        String?
+  createdAt      DateTime @default(now())
+}
+
+model PurchaseOrder {
+  id                    String   @id @default(uuid())
+  referenceNumber       String
+  organizationId        String
+  supplierId            String
+  supplierName          String
+  destinationLocationId String
+  status                String   @default("DRAFT") // DRAFT, APPROVED, ORDERED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED
+  items                 Json     // Array of items
+  totalExpectedUnits    Int      @default(0)
+  totalReceivedUnits    Int      @default(0)
+  totalAmount           Float    @default(0)
+  currency              String   @default("NGN")
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  destinationLocation   Location     @relation(fields: [destinationLocationId], references: [id])
+  goodsReceipts         GoodsReceipt[]
+
+  @@unique([organizationId, referenceNumber])
+}
+
+model GoodsReceipt {
+  id                 String   @id @default(uuid())
+  referenceNumber    String
+  organizationId     String
+  purchaseOrderId    String
+  purchaseOrderRef   String
+  locationId         String
+  scannedDevices     Json     // List of scanned IMEIs and details
+  totalUnitsReceived Int      @default(0)
+  receivedByUserId   String
+  receivedByUserName String
+  notes              String?
+  createdAt          DateTime @default(now())
+
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseOrder      PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  location           Location      @relation(fields: [locationId], references: [id])
+
+  @@unique([organizationId, referenceNumber])
+}
+
+// ----------------------------------------------------
+// 7. Inter-Location Transfers
+// ----------------------------------------------------
+model Transfer {
+  id                 String   @id @default(uuid())
+  referenceNumber    String
+  organizationId     String
+  fromLocationId     String
+  toLocationId       String
+  status             String   @default("DRAFT") // DRAFT, DISPATCHED, IN_TRANSIT, RECEIVED, PARTIALLY_RECEIVED, DISCREPANCY, CANCELLED
+  deviceIds          String[]
+  deviceDetails      Json     // Array of device tracking objects
+  totalExpectedUnits Int      @default(0)
+  totalReceivedUnits Int      @default(0)
+  hasDiscrepancy     Boolean  @default(false)
+  discrepancyNotes   String?
+  dispatchedByUserId String?
+  dispatchedAt       DateTime?
+  receivedByUserId   String?
+  receivedAt         DateTime?
+  createdAt          DateTime @default(now())
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fromLocation       Location     @relation("FromLocation", fields: [fromLocationId], references: [id])
+  toLocation         Location     @relation("ToLocation", fields: [toLocationId], references: [id])
+
+  @@unique([organizationId, referenceNumber])
+}
+
+// ----------------------------------------------------
+// 8. Sales Orders & Customers
+// ----------------------------------------------------
+model Customer {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  email          String?
+  phone          String
+  address        String?
+  createdAt      DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  salesOrders    SalesOrder[]
+}
+
+model SalesOrder {
+  id                String   @id @default(uuid())
+  referenceNumber   String
+  organizationId    String
+  customerId        String
+  locationId        String
+  status            String   @default("CONFIRMED") // DRAFT, CONFIRMED, PAID, DISPATCHED, CANCELLED, REFUNDED
+  items             Json     // [{ productId, deviceId, imei1, price }]
+  totalAmount       Float    @default(0)
+  currency          String   @default("NGN")
+  paymentMethod     String   @default("TRANSFER")
+  salesStaffUserId  String
+  salesStaffUserName String
+  createdAt         DateTime @default(now())
+
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer          Customer     @relation(fields: [customerId], references: [id])
+  location          Location     @relation(fields: [locationId], references: [id])
+  returns           ReturnRecord[]
+
+  @@unique([organizationId, referenceNumber])
+}
+
+// ----------------------------------------------------
+// 9. Returns & RMA Fraud Protection
+// ----------------------------------------------------
+model ReturnRecord {
+  id                 String   @id @default(uuid())
+  referenceNumber    String
+  organizationId     String
+  salesOrderId       String
+  salesOrderRef      String
+  customerId         String
+  customerName       String
+  
+  expectedImei       String
+  scannedImei        String
+  isImeiMismatch     Boolean  @default(false)
+  
+  deviceId           String
+  productId          String
+  status             String   @default("REQUESTED") // REQUESTED, RECEIVED, INSPECTING, APPROVED, REJECTED, COMPLETED, OVERRIDDEN
+  
+  reason             String
+  inspectionCondition String?
+  inspectionNotes    String?
+  disposition        String?  // RESTOCK, REPAIR, REFURBISH, REPLACE, REFUND, SUPPLIER_RETURN, QUARANTINE, WRITE_OFF
+  
+  overrideReason     String?
+  overrideByUserId   String?
+  
+  createdByUserId    String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  salesOrder         SalesOrder   @relation(fields: [salesOrderId], references: [id])
+  device             Device       @relation(fields: [deviceId], references: [id])
+
+  @@unique([organizationId, referenceNumber])
+}
+
+// ----------------------------------------------------
+// 10. Repairs & Quality Control
+// ----------------------------------------------------
+model RepairTicket {
+  id                 String   @id @default(uuid())
+  ticketNumber       String
+  organizationId     String
+  deviceId           String
+  imei1              String
+  productName        String
+  customerId         String?
+  returnRecordId     String?
+  
+  status             String   @default("LOGGED") // LOGGED, DIAGNOSING, WAITING_FOR_PARTS, IN_PROGRESS, QUALITY_CHECK, COMPLETED_PASSED, COMPLETED_FAILED
+  reportedProblem    String
+  diagnosisNotes     String?
+  technicianUserId   String?
+  technicianUserName String?
+  
+  partsUsed          Json     @default("[]") // [{ partName, quantity, cost }]
+  laborCost          Float    @default(0)
+  totalCost          Float    @default(0)
+  
+  beforeCondition    String   @default("DAMAGED")
+  afterCondition     String?
+  qcPassed           Boolean?
+  qcNotes            String?
+  qcCheckedByUserId  String?
+  
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  device             Device       @relation(fields: [deviceId], references: [id])
+
+  @@unique([organizationId, ticketNumber])
+}
+
+// ----------------------------------------------------
+// 11. Inventory Physical Counts
+// ----------------------------------------------------
+model InventoryCount {
+  id                 String   @id @default(uuid())
+  referenceNumber    String
+  organizationId     String
+  locationId         String
+  status             String   @default("IN_PROGRESS") // DRAFT, IN_PROGRESS, COMPLETED, APPROVED, CANCELLED
+  
+  frozenAt           DateTime @default(now())
+  expectedUnits      Int      @default(0)
+  scannedUnits       Int      @default(0)
+  varianceUnits      Int      @default(0)
+  
+  scannedImeis       String[] @default([])
+  missingImeis       String[] @default([])
+  unexpectedImeis    String[] @default([])
+  
+  createdByUserId    String
+  approvedByUserId   String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  location           Location     @relation(fields: [locationId], references: [id])
+
+  @@unique([organizationId, referenceNumber])
+}
+
+// ----------------------------------------------------
+// 12. Offline Sync Operations & Conflict Log
+// ----------------------------------------------------
+model SyncOperation {
+  id                 String   @id @default(uuid())
+  operationId        String   // Client-generated monotonic ID (e.g. OFF-LAG-20260825-000184)
+  clientDeviceId     String
+  organizationId     String
+  locationId         String
+  userId             String
+  operationType      String
+  payload            Json
+  createdAtClient    DateTime
+  sequenceNumber     Int
+  syncStatus         String   @default("SYNCED") // SYNCED, FAILED, CONFLICT
+  serverProcessedAt  DateTime @default(now())
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, operationId])
+  @@index([clientDeviceId])
+}
+
+model SyncConflict {
+  id                 String   @id @default(uuid())
+  organizationId     String
+  operationId        String
+  conflictType       String   // DUPLICATE_IMEI, DEVICE_ALREADY_SOLD, LOCATION_MISMATCH, etc.
+  serverState        Json
+  clientPayload      Json
+  resolutionStatus   String   @default("PENDING_REVIEW") // PENDING_REVIEW, ACCEPTED_SERVER, OVERRIDDEN_CLIENT, CANCELLED
+  resolvedByUserId   String?
+  resolutionNotes    String?
+  detectedAt         DateTime @default(now())
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------
+// 13. Immutable Audit Trail
+// ----------------------------------------------------
+model AuditEvent {
+  id             String   @id @default(uuid())
+  organizationId String
+  actorUserId    String
+  actorUserName  String
+  actorRole      String
+  action         String
+  entityType     String
+  entityId       String
+  before         Json?
+  after          Json?
+  reason         String?
+  ip             String?
+  userAgent      String?
+  correlationId  String
+  timestamp      DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [actorUserId], references: [id])
+
+  @@index([organizationId, timestamp])
+  @@index([entityId])
+}
