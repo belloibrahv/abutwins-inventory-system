@@ -1,24 +1,17 @@
-import { auth } from '@/lib/auth';
-import { NextResponse } from 'next/server';
+import NextAuth from 'next-auth';
+import { authConfig } from '@/lib/auth.config';
 
-const PUBLIC_PATHS = ['/auth/login', '/auth/error', '/api/health'];
+/**
+ * Railway (and other platforms) probe with Host: healthcheck.railway.app.
+ * Auth.js throws UntrustedHost if that request is wrapped by `auth()`.
+ * Health and Auth.js routes must never enter this matcher.
+ */
+const { auth } = NextAuth(authConfig);
 
-export default auth((req) => {
-  const { nextUrl, auth: session } = req;
-  const isPublic = PUBLIC_PATHS.some((p) => nextUrl.pathname.startsWith(p));
-  const isApiAuth = nextUrl.pathname.startsWith('/api/auth');
-
-  if (isPublic || isApiAuth) return NextResponse.next();
-
-  if (!session) {
-    const loginUrl = new URL('/auth/login', nextUrl.origin);
-    loginUrl.searchParams.set('callbackUrl', nextUrl.pathname);
-    return NextResponse.redirect(loginUrl);
-  }
-
-  return NextResponse.next();
-});
+export default auth;
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.png|.*\\.svg|.*\\.jpg).*)'],
+  matcher: [
+    '/((?!api/health|api/auth|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+  ],
 };

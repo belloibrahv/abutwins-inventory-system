@@ -3,35 +3,50 @@
 import React from 'react';
 import Link from 'next/link';
 import {
-  Smartphone,
   PackageCheck,
   Truck,
-  RotateCcw,
   Wrench,
-  ShieldCheck,
   TrendingUp,
   AlertTriangle,
   ArrowUpRight,
   Plus,
-  RefreshCw,
   Clock,
 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
 import { useOfflineSync } from '@/offline/useOfflineSync';
+import { formatNaira } from '@/lib/format';
+import {
+  mockFinancialSummary,
+  mockCustomerDueBalances,
+  mockSupplierDueBalances,
+} from '@/lib/mockData';
+import { canAccessRoute } from '@/lib/rbac';
 
 export default function DashboardPage() {
-  const { devices, transfers, returns, repairs, auditEvents, currentLocationId, locations } =
+  const { data: session, status } = useSession();
+  const { devices, returns, repairs, auditEvents, currentLocationId, locations } =
     useAppStore();
   const { isOnline, pendingCount, conflictCount } = useOfflineSync();
 
   const currentLocation = locations.find((l) => l.id === currentLocationId);
+  const role = session?.user?.role;
+  const locationDevices = devices.filter((d) => d.currentLocationId === currentLocationId);
 
-  // Computed stats
-  const totalValuation = devices.reduce((sum, d) => sum + d.costPrice, 0);
-  const availableCount = devices.filter((d) => d.status === 'AVAILABLE' || d.status === 'AT_STORE').length;
+  const totalValuation = locationDevices.reduce((sum, d) => sum + d.costPrice, 0);
+  const availableCount = locationDevices.filter((d) => d.status === 'AVAILABLE' || d.status === 'AT_STORE').length;
   const inTransitCount = devices.filter((d) => d.status === 'IN_TRANSIT').length;
   const repairingCount = devices.filter((d) => d.status === 'REPAIRING').length;
   const returnsCount = returns.filter((r) => r.status === 'INSPECTING' || r.status === 'REQUESTED').length;
+
+  const fs = mockFinancialSummary;
+  const netSales = fs.netSalesAmount as number;
+  const downSales = fs.returnsAndDownSalesAmount as number;
+  const cogs = Math.round(netSales * 0.82);
+  const netProfit = netSales - cogs - (fs.totalExpensesAmount as number);
+  const profitMargin = netSales > 0 ? ((netProfit / netSales) * 100).toFixed(1) : '0';
+  const customerDebt = mockCustomerDueBalances.reduce((sum, c) => sum + c.outstandingBalance, 0);
+  const supplierDebt = mockSupplierDueBalances.reduce((sum, s) => sum + s.outstandingPayable, 0);
 
   return (
     <div className="space-y-8">
@@ -45,36 +60,42 @@ export default function DashboardPage() {
             <span>Authoritative Source of Truth</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight font-heading text-white">
-            Abu Twins Operations Control
+            Welcome back, {session?.user?.name?.split(' ')[0] || 'team'}
           </h1>
           <p className="text-sm text-brand-cream/80 font-medium">
-            Active Hub: <strong className="text-white">{currentLocation?.name}</strong> ({currentLocation?.code})
+            Active Hub: <strong className="text-white">{currentLocation?.name || 'No location'}</strong>
+            {currentLocation?.code ? ` (${currentLocation.code})` : ''}
           </p>
         </div>
 
-        {/* Quick Action Buttons */}
         <div className="relative z-10 flex flex-wrap gap-2.5">
-          <Link
-            href="/receiving"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-olive hover:bg-brand-olive-hover text-white text-xs font-bold transition-all shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Scan Intake</span>
-          </Link>
-          <Link
-            href="/transfers"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-all backdrop-blur-sm"
-          >
-            <Truck className="w-4 h-4" />
-            <span>Transfer Hub</span>
-          </Link>
-          <Link
-            href="/sales"
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-brand-blue hover:bg-brand-cream text-xs font-bold transition-all shadow-sm"
-          >
-            <TrendingUp className="w-4 h-4" />
-            <span>POS Checkout</span>
-          </Link>
+          {(status === 'loading' || canAccessRoute(role, '/receiving')) && (
+            <Link
+              href="/receiving"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-olive hover:bg-brand-olive-hover text-white text-xs font-bold transition-all shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Scan Intake</span>
+            </Link>
+          )}
+          {(status === 'loading' || canAccessRoute(role, '/transfers')) && (
+            <Link
+              href="/transfers"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-all backdrop-blur-sm"
+            >
+              <Truck className="w-4 h-4" />
+              <span>Transfer Hub</span>
+            </Link>
+          )}
+          {(status === 'loading' || canAccessRoute(role, '/sales')) && (
+            <Link
+              href="/sales"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-brand-blue hover:bg-brand-cream text-xs font-bold transition-all shadow-sm"
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span>POS Checkout</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -87,7 +108,9 @@ export default function DashboardPage() {
             </span>
             <div>
               <h2 className="text-sm font-bold text-brand-blue-dark">Monthly Financial & Operations Snapshot</h2>
-              <p className="text-[11px] text-brand-gray-500">Real-time net sales (after down sales deductions) & debt ledger.</p>
+              <p className="text-[11px] text-brand-gray-500">
+                August 2026 period · net sales after returns, plus customer and supplier ledgers.
+              </p>
             </div>
           </div>
           <Link
@@ -101,31 +124,31 @@ export default function DashboardPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
           <div className="p-3.5 rounded-xl bg-brand-blue/5 border border-brand-blue/10">
             <span className="text-[10px] font-bold uppercase text-brand-gray-500">Adjusted Net Sales</span>
-            <p className="text-xl font-black text-brand-blue-dark mt-0.5">₦41,650,000</p>
-            <span className="text-[10px] text-rose-600 font-bold">-₦1,850k down sales</span>
+            <p className="text-xl font-black text-brand-blue-dark mt-0.5">{formatNaira(netSales)}</p>
+            <span className="text-[10px] text-rose-600 font-bold">-{formatNaira(downSales)} returns</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
             <span className="text-[10px] font-bold uppercase text-emerald-800">Net Operating Profit</span>
-            <p className="text-xl font-black text-emerald-800 mt-0.5">₦6,830,000</p>
-            <span className="text-[10px] text-emerald-700 font-semibold">16.4% net profit margin</span>
+            <p className="text-xl font-black text-emerald-800 mt-0.5">{formatNaira(netProfit)}</p>
+            <span className="text-[10px] text-emerald-700 font-semibold">{profitMargin}% net profit margin</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
             <span className="text-[10px] font-bold uppercase text-amber-800">Swap Deals Volume</span>
-            <p className="text-xl font-black text-amber-900 mt-0.5">₦4,800,000</p>
-            <span className="text-[10px] text-amber-700 font-semibold">6 trade-in upgrades</span>
+            <p className="text-xl font-black text-amber-900 mt-0.5">{formatNaira(fs.totalSwapCashTopUps)}</p>
+            <span className="text-[10px] text-amber-700 font-semibold">{fs.totalSwapDealsCount} trade-in upgrades</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
             <span className="text-[10px] font-bold uppercase text-rose-800">Customer Due Pay (A/R)</span>
-            <p className="text-xl font-black text-rose-700 mt-0.5">₦3,120,000</p>
-            <span className="text-[10px] text-rose-600 font-semibold">2 outstanding debtors</span>
+            <p className="text-xl font-black text-rose-700 mt-0.5">{formatNaira(customerDebt)}</p>
+            <span className="text-[10px] text-rose-600 font-semibold">{mockCustomerDueBalances.length} outstanding debtors</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">
             <span className="text-[10px] font-bold uppercase text-purple-800">Supplier Due Pay (A/P)</span>
-            <p className="text-xl font-black text-purple-900 mt-0.5">₦7,000,000</p>
+            <p className="text-xl font-black text-purple-900 mt-0.5">{formatNaira(supplierDebt)}</p>
             <span className="text-[10px] text-purple-700 font-semibold">Pending shipment balance</span>
           </div>
         </div>
@@ -142,10 +165,10 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-2xl font-extrabold font-heading text-brand-charcoal">
-            ₦{totalValuation.toLocaleString()}
+            {formatNaira(totalValuation)}
           </p>
           <p className="text-[11px] text-brand-gray-500 mt-1 font-medium">
-            Across {devices.length} serialized devices
+            {locationDevices.length} units at this hub · {devices.length} org-wide
           </p>
         </div>
 
@@ -250,7 +273,7 @@ export default function DashboardPage() {
                 Active Serialized Devices
               </h2>
               <p className="text-xs text-brand-gray-500 font-medium">
-                Live snapshot of tracked IMEIs in current hub
+                Live snapshot of tracked IMEIs at {currentLocation?.name || 'current hub'}
               </p>
             </div>
             <Link
@@ -274,7 +297,7 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-gray-100 font-medium">
-                {devices.slice(0, 5).map((device) => (
+                {(locationDevices.length ? locationDevices : devices).slice(0, 5).map((device) => (
                   <tr key={device.id} className="hover:bg-brand-gray-50/80 transition-colors">
                     <td className="py-3">
                       <div className="font-bold text-brand-charcoal">{device.productName}</div>

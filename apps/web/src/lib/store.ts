@@ -10,7 +10,15 @@ import type {
   AuditEvent,
   DeviceCondition,
   DeviceStatus,
-  StockMovement,
+  SwapDeal,
+  ExpenseRecord,
+  ExpenseCategory,
+  Customer,
+  Supplier,
+  ApprovalRequest,
+  ApprovalStatus,
+  AppNotification,
+  NotificationType,
 } from '@abutwins/types';
 import {
   mockDevices,
@@ -23,6 +31,12 @@ import {
   mockRepairs,
   mockAuditEvents,
   mockDeviceHistories,
+  mockSwapDeals,
+  mockExpenses,
+  mockCustomers,
+  mockSuppliers,
+  mockApprovals,
+  mockNotifications,
 } from './mockData';
 
 interface AppState {
@@ -36,6 +50,12 @@ interface AppState {
   repairs: RepairTicket[];
   auditEvents: AuditEvent[];
   deviceHistories: Record<string, any[]>;
+  swaps: SwapDeal[];
+  expenses: ExpenseRecord[];
+  customers: Customer[];
+  suppliers: Supplier[];
+  approvals: ApprovalRequest[];
+  notifications: AppNotification[];
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -97,6 +117,47 @@ interface AppState {
   }) => RepairTicket;
 
   completeRepairQC: (ticketId: string, passed: boolean, notes: string) => void;
+
+  addCustomer: (params: { name: string; phone: string; email?: string; address?: string }) => Customer;
+  recordCustomerPayment: (customerId: string, amount: number) => void;
+  addSupplier: (params: {
+    name: string;
+    contactPerson?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+  }) => Supplier;
+
+  completeSwap: (params: {
+    customerName: string;
+    customerPhone: string;
+    locationId: string;
+    tradeIn: SwapDeal['tradeIn'];
+    outgoingDeviceId: string;
+    sellingPrice: number;
+    processingFee: number;
+    amountPaid: number;
+    paymentMethod: SwapDeal['paymentMethod'];
+    isPriceOverridden?: boolean;
+    handledByUserName?: string;
+  }) => { swap?: SwapDeal; error?: string };
+
+  recordExpense: (params: {
+    title: string;
+    category: ExpenseCategory;
+    amount: number;
+    locationId: string;
+    beneficiaryName: string;
+    paymentMethod: ExpenseRecord['paymentMethod'];
+    receiptNumber?: string;
+    description?: string;
+    effectiveDate: string;
+    recordedByUserName?: string;
+  }) => ExpenseRecord;
+
+  respondToApproval: (id: string, status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED'>, notes: string) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -110,6 +171,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   repairs: mockRepairs,
   auditEvents: mockAuditEvents,
   deviceHistories: mockDeviceHistories,
+  swaps: mockSwapDeals as SwapDeal[],
+  expenses: mockExpenses as ExpenseRecord[],
+  customers: mockCustomers,
+  suppliers: mockSuppliers,
+  approvals: mockApprovals,
+  notifications: mockNotifications,
   isSearchOpen: false,
   searchQuery: '',
 
@@ -524,5 +591,337 @@ export const useAppStore = create<AppState>((set, get) => ({
       repairs: updatedRepairs,
       devices: updatedDevices,
     });
+  },
+
+  addCustomer: ({ name, phone, email, address }) => {
+    const customer: Customer = {
+      id: `cust-${Date.now()}`,
+      organizationId: 'org-abutwins-01',
+      name,
+      phone,
+      email: email || undefined,
+      address: address || undefined,
+      totalPurchases: 0,
+      outstanding: 0,
+      creditLimit: 500000,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+    };
+    set((state) => ({ customers: [customer, ...state.customers] }));
+    return customer;
+  },
+
+  recordCustomerPayment: (customerId, amount) => {
+    set((state) => ({
+      customers: state.customers.map((c) =>
+        c.id === customerId
+          ? { ...c, outstanding: Math.max(0, (c.outstanding || 0) - amount) }
+          : c
+      ),
+      notifications: [
+        {
+          id: `ntf-${Date.now()}`,
+          type: 'SYSTEM' as NotificationType,
+          title: 'Customer payment recorded',
+          body: `₦${amount.toLocaleString()} applied to customer ledger`,
+          icon: 'payments',
+          href: '/customers',
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        },
+        ...state.notifications,
+      ],
+    }));
+  },
+
+  addSupplier: ({ name, contactPerson, email, phone, address }) => {
+    const supplier: Supplier = {
+      id: `sup-${Date.now()}`,
+      organizationId: 'org-abutwins-01',
+      name,
+      contactPerson,
+      email,
+      phone,
+      address,
+      totalOrders: 0,
+      totalValue: 0,
+      outstanding: 0,
+      status: 'ACTIVE',
+    };
+    set((state) => ({ suppliers: [supplier, ...state.suppliers] }));
+    return supplier;
+  },
+
+  completeSwap: ({
+    customerName,
+    customerPhone,
+    locationId,
+    tradeIn,
+    outgoingDeviceId,
+    sellingPrice,
+    processingFee,
+    amountPaid,
+    paymentMethod,
+    isPriceOverridden,
+    handledByUserName,
+  }) => {
+    const state = get();
+    const location = state.locations.find((l) => l.id === locationId);
+    const outgoing = state.devices.find((d) => d.id === outgoingDeviceId);
+    if (!outgoing || !location) {
+      return { error: 'Outgoing device or location not found.' };
+    }
+
+    const duplicate = state.devices.some((d) => d.imei1 === tradeIn.imei1 || d.imei2 === tradeIn.imei1);
+    if (duplicate) {
+      return { error: `IMEI ${tradeIn.imei1} is already registered in the device ledger.` };
+    }
+
+    if (outgoing.status !== 'AVAILABLE' && outgoing.status !== 'AT_STORE') {
+      return { error: `Device ${outgoing.imei1} is ${outgoing.status} and cannot be swapped out.` };
+    }
+
+    if (outgoing.currentLocationId !== locationId) {
+      return { error: `Outgoing device is at ${outgoing.currentLocationName}, not this hub.` };
+    }
+
+    const incomingId = `dev-swp-${Date.now()}`;
+    const incomingDevice: Device = {
+      id: incomingId,
+      organizationId: 'org-abutwins-01',
+      productId: outgoing.productId,
+      productName: `${tradeIn.brandName} ${tradeIn.modelName}`,
+      productSku: 'TRADE-IN',
+      brandName: tradeIn.brandName,
+      imei1: tradeIn.imei1,
+      imei2: tradeIn.imei2,
+      serialNumber: tradeIn.serialNumber,
+      status: 'AVAILABLE',
+      condition: tradeIn.condition,
+      currentLocationId: location.id,
+      currentLocationName: location.name,
+      ownershipType: 'OWNED',
+      costPrice: tradeIn.valuationAmount,
+      sellingPrice: tradeIn.valuationAmount,
+      notes: tradeIn.notes,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const topUpDue = Math.max(0, sellingPrice - tradeIn.valuationAmount + processingFee);
+    const paid = amountPaid || topUpDue;
+    const swapNum = `SWP-2026-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const swap: SwapDeal = {
+      id: `swp-${Date.now()}`,
+      referenceNumber: swapNum,
+      organizationId: 'org-abutwins-01',
+      customerId: `cust-${Date.now()}`,
+      customerName,
+      customerPhone,
+      locationId,
+      locationName: location.name,
+      status: 'COMPLETED',
+      tradeIn: { ...tradeIn, createdDeviceId: incomingId },
+      outgoing: {
+        deviceId: outgoing.id,
+        productId: outgoing.productId,
+        productName: outgoing.productName,
+        imei1: outgoing.imei1,
+        sellingPrice,
+        costPrice: outgoing.costPrice,
+        isPriceOverridden,
+      },
+      outgoingDevicePrice: sellingPrice,
+      tradeInValuation: tradeIn.valuationAmount,
+      processingFee,
+      topUpAmountDue: topUpDue,
+      amountPaid: paid,
+      balanceDue: Math.max(0, topUpDue - paid),
+      paymentMethod,
+      handledByUserId: mockCurrentUser.id,
+      handledByUserName: handledByUserName || mockCurrentUser.name,
+      createdAt: new Date().toISOString(),
+    };
+
+    const updatedDevices = [
+      incomingDevice,
+      ...state.devices.map((d) =>
+        d.id === outgoing.id
+          ? {
+              ...d,
+              status: 'SOLD' as DeviceStatus,
+              ownershipType: 'CUSTOMER' as const,
+              customerName,
+              updatedAt: new Date().toISOString(),
+            }
+          : d
+      ),
+    ];
+
+    const audit: AuditEvent = {
+      eventId: `aud-${Date.now()}`,
+      organizationId: 'org-abutwins-01',
+      actorUserId: mockCurrentUser.id,
+      actorUserName: handledByUserName || mockCurrentUser.name,
+      actorRole: mockCurrentUser.role,
+      action: 'SWAP_DEAL_COMPLETED',
+      entityType: 'SALE',
+      entityId: swap.id,
+      after: {
+        swapRef: swapNum,
+        outgoingImei: outgoing.imei1,
+        tradeInImei: tradeIn.imei1,
+        valuation: tradeIn.valuationAmount,
+        topUpPaid: paid,
+      },
+      reason: `Trade-in swap: ${tradeIn.brandName} ${tradeIn.modelName} for ${outgoing.productName}`,
+      correlationId: `req-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+    };
+
+    const notify: AppNotification = {
+      id: `ntf-${Date.now()}`,
+      type: 'SWAP_COMPLETE',
+      title: 'Swap deal completed',
+      body: `${swapNum} · ${customerName} · top-up ₦${topUpDue.toLocaleString()}`,
+      icon: 'currency_exchange',
+      href: '/swaps',
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    set({
+      swaps: [swap, ...state.swaps],
+      devices: updatedDevices,
+      auditEvents: [audit, ...state.auditEvents],
+      notifications: [notify, ...state.notifications],
+    });
+
+    return { swap };
+  },
+
+  recordExpense: ({
+    title,
+    category,
+    amount,
+    locationId,
+    beneficiaryName,
+    paymentMethod,
+    receiptNumber,
+    description,
+    effectiveDate,
+    recordedByUserName,
+  }) => {
+    const state = get();
+    const location = state.locations.find((l) => l.id === locationId);
+    const needsApproval = amount >= 200000;
+    const expense: ExpenseRecord = {
+      id: `exp-${Date.now()}`,
+      voucherNumber: `EXP-2026-${Math.floor(100000 + Math.random() * 900000)}`,
+      organizationId: 'org-abutwins-01',
+      locationId,
+      locationName: location?.name || 'Store',
+      category,
+      title,
+      description,
+      amount,
+      currency: 'NGN',
+      paymentMethod,
+      beneficiaryName,
+      receiptNumber,
+      recordedByUserId: mockCurrentUser.id,
+      recordedByUserName: recordedByUserName || mockCurrentUser.name,
+      status: needsApproval ? 'PENDING' : 'APPROVED',
+      createdAt: new Date().toISOString(),
+      effectiveDate,
+    };
+
+    let approvals = state.approvals;
+    let notifications = state.notifications;
+
+    if (needsApproval) {
+      const approval: ApprovalRequest = {
+        id: `apr-${Date.now()}`,
+        referenceNumber: `APR-${Date.now()}`,
+        organizationId: 'org-abutwins-01',
+        type: 'EXPENSE_THRESHOLD',
+        status: 'PENDING',
+        priority: amount >= 500000 ? 'HIGH' : 'MEDIUM',
+        entityType: 'EXPENSE',
+        entityId: expense.id,
+        entityRef: expense.voucherNumber,
+        subject: 'Above-threshold expense',
+        description: `${title} — ₦${amount.toLocaleString()} (threshold: ₦200,000)`,
+        requestedByUserName: recordedByUserName || mockCurrentUser.name,
+        assignedToUserName: 'Accountant',
+        requestedAt: new Date().toISOString(),
+      };
+      approvals = [approval, ...approvals];
+      notifications = [
+        {
+          id: `ntf-${Date.now()}`,
+          type: 'APPROVAL_REQUEST',
+          title: 'Expense approval required',
+          body: approval.description,
+          icon: 'approval',
+          href: '/approvals',
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        },
+        ...notifications,
+      ];
+    }
+
+    set({ expenses: [expense, ...state.expenses], approvals, notifications });
+    return expense;
+  },
+
+  respondToApproval: (id, status, notes) => {
+    set((state) => {
+      const target = state.approvals.find((a) => a.id === id);
+      const approvals = state.approvals.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status,
+              responseNotes: notes,
+              respondedAt: new Date().toISOString(),
+            }
+          : a
+      );
+
+      const expenses = state.expenses.map((e) => {
+        if (target?.entityId && e.id === target.entityId) {
+          return { ...e, status: status === 'APPROVED' ? 'APPROVED' as const : 'REJECTED' as const };
+        }
+        return e;
+      });
+
+      const notify: AppNotification = {
+        id: `ntf-${Date.now()}`,
+        type: 'APPROVAL_REQUEST',
+        title: `Request ${status.toLowerCase()}`,
+        body: `${target?.referenceNumber || id} — ${target?.subject || 'Approval'}`,
+        icon: status === 'APPROVED' ? 'check_circle' : 'cancel',
+        href: '/approvals',
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      return { approvals, expenses, notifications: [notify, ...state.notifications] };
+    });
+  },
+
+  markNotificationRead: (id) => {
+    set((state) => ({
+      notifications: state.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+    }));
+  },
+
+  markAllNotificationsRead: () => {
+    set((state) => ({
+      notifications: state.notifications.map((n) => ({ ...n, isRead: true })),
+    }));
   },
 }));

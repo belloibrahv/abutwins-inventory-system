@@ -17,9 +17,11 @@ import {
   DollarSign,
   TrendingDown,
 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
 import type { Device, SalesOrder } from '@abutwins/types';
 import { ReceiptModal, ReceiptData } from '@/components/common/ReceiptModal';
+import { formatNaira } from '@/lib/format';
 
 interface CartItem extends Device {
   customPrice?: number;
@@ -27,7 +29,8 @@ interface CartItem extends Device {
 }
 
 export default function SalesPage() {
-  const { devices, currentLocationId, locations, completeSale, salesOrders } = useAppStore();
+  const { data: session } = useSession();
+  const { devices, currentLocationId, locations, completeSale, salesOrders, returns } = useAppStore();
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -45,14 +48,18 @@ export default function SalesPage() {
   const [overridePasscode, setOverridePasscode] = useState('');
   const [overrideError, setOverrideError] = useState('');
 
-  // Daily summary numbers
-  const todayGrossSales = 4350000;
-  const todayDownSalesReturns = 840000;
+  const returnedImeis = new Set(returns.map((r) => r.expectedImei));
+  const todayGrossSales = salesOrders.reduce((sum, s) => sum + s.totalAmount, 0);
+  const todayDownSalesReturns = salesOrders
+    .filter((s) => s.items.some((item) => returnedImeis.has(item.imei1)))
+    .reduce((sum, s) => sum + s.totalAmount, 0);
   const todayNetSales = todayGrossSales - todayDownSalesReturns;
 
-  // Available devices in current store
   const availableDevices = devices.filter(
-    (d) => (d.status === 'AVAILABLE' || d.status === 'AT_STORE') && !cartDevices.some((c) => c.id === d.id)
+    (d) =>
+      (d.status === 'AVAILABLE' || d.status === 'AT_STORE') &&
+      d.currentLocationId === currentLocationId &&
+      !cartDevices.some((c) => c.id === d.id)
   );
 
   const handleScanDevice = (e: React.FormEvent) => {
@@ -64,6 +71,13 @@ export default function SalesPage() {
     const matched = devices.find((d) => d.imei1 === clean || d.imei2 === clean);
     if (!matched) {
       setErrorMessage(`IMEI ${clean} not found in system.`);
+      return;
+    }
+
+    if (matched.currentLocationId !== currentLocationId) {
+      setErrorMessage(
+        `WRONG BRANCH: ${matched.productName} (IMEI ${matched.imei1}) is at ${matched.currentLocationName}, not this hub. Transfer it first.`
+      );
       return;
     }
 
@@ -158,7 +172,7 @@ export default function SalesPage() {
       storeName: activeLoc?.name || 'Lagos Retail Store',
       storeAddress: activeLoc?.address || 'Computer Village, Ikeja, Lagos',
       storePhone: '0803-100-2000',
-      cashierName: 'Alhaji Abubakar',
+      cashierName: session?.user?.name || 'Cashier',
       customerName,
       customerPhone,
       items: cartDevices.map((d) => ({
@@ -192,7 +206,7 @@ export default function SalesPage() {
             Abu Twins Point of Sale (POS) & Allocation Terminal
           </h1>
           <p className="text-xs text-brand-blue-100 mt-0.5">
-            IMEI scan-to-allocate, flexible dynamic pricing with cost floor protection, and customer debt ledger.
+            IMEI scan-to-allocate at this hub only. Devices at other branches must be transferred first.
           </p>
         </div>
 
@@ -200,17 +214,17 @@ export default function SalesPage() {
         <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md px-4 py-2 rounded-xl border border-white/20 text-xs">
           <div>
             <span className="text-[10px] uppercase font-bold text-brand-blue-100">Gross Sales Today</span>
-            <p className="font-mono font-bold text-sm">₦{todayGrossSales.toLocaleString()}</p>
+            <p className="font-mono font-bold text-sm">{formatNaira(todayGrossSales)}</p>
           </div>
           <div className="border-l border-white/20 pl-4">
             <span className="text-[10px] uppercase font-bold text-rose-300 flex items-center gap-1">
               <RotateCcw className="w-3 h-3" /> Down Sales Returns
             </span>
-            <p className="font-mono font-bold text-sm text-rose-200">-₦{todayDownSalesReturns.toLocaleString()}</p>
+            <p className="font-mono font-bold text-sm text-rose-200">-{formatNaira(todayDownSalesReturns)}</p>
           </div>
           <div className="border-l border-white/20 pl-4">
             <span className="text-[10px] uppercase font-bold text-emerald-300">Actual Net Sales</span>
-            <p className="font-mono font-black text-emerald-300 text-base">₦{todayNetSales.toLocaleString()}</p>
+            <p className="font-mono font-black text-emerald-300 text-base">{formatNaira(todayNetSales)}</p>
           </div>
         </div>
       </div>
@@ -265,6 +279,21 @@ export default function SalesPage() {
                 <span>Allocate IMEI</span>
               </button>
             </form>
+            {availableDevices.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold uppercase text-brand-gray-400">On hand here</span>
+                {availableDevices.slice(0, 4).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setScanImeiInput(d.imei1)}
+                    className="px-2.5 py-1 rounded-lg bg-brand-blue/8 text-brand-blue text-[11px] font-mono font-bold hover:bg-brand-blue/15"
+                  >
+                    {d.imei1}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Checkout Cart Table with Dynamic Pricing & Cost Floor */}

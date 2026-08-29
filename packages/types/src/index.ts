@@ -322,6 +322,10 @@ export interface Supplier {
   email?: string;
   phone?: string;
   address?: string;
+  totalOrders?: number;
+  totalValue?: number;
+  outstanding?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface PurchaseOrder {
@@ -425,6 +429,10 @@ export interface Customer {
   phone: string;
   address?: string;
   createdAt: string;
+  totalPurchases?: number;
+  outstanding?: number;
+  creditLimit?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface SalesOrder {
@@ -970,6 +978,62 @@ export interface StockReconciliationRecord {
   adjustmentStatus: 'BALANCED' | 'PENDING_APPROVAL' | 'CANCELLED';
   adjustmentReason?: string;
   discrepancyValue: number;
+  createdAt: string;
+}
+
+// ==========================================
+// 21. Approval Engine
+// ==========================================
+export type ApprovalType =
+  | 'SELL_BELOW_MIN'
+  | 'STOCK_ADJUSTMENT'
+  | 'EXPENSE_THRESHOLD'
+  | 'LARGE_REFUND'
+  | 'WRITE_OFF'
+  | 'TRANSFER';
+
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+export type ApprovalPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface ApprovalRequest {
+  id: string;
+  referenceNumber: string;
+  organizationId: string;
+  type: ApprovalType;
+  status: ApprovalStatus;
+  priority: ApprovalPriority;
+  entityType: string;
+  entityId?: string;
+  entityRef?: string;
+  subject: string;
+  description: string;
+  requestedByUserName: string;
+  assignedToUserName?: string;
+  requestedAt: string;
+  respondedAt?: string;
+  responseNotes?: string;
+}
+
+// ==========================================
+// 22. In-app notifications
+// ==========================================
+export type NotificationType =
+  | 'LOW_STOCK'
+  | 'APPROVAL_REQUEST'
+  | 'TRANSFER_REQUEST'
+  | 'OVERDUE_DEBT'
+  | 'REPAIR_COMPLETE'
+  | 'SWAP_COMPLETE'
+  | 'SYSTEM';
+
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  icon: string;
+  href?: string;
+  isRead: boolean;
   createdAt: string;
 }
 

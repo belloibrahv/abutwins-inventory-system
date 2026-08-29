@@ -38,7 +38,36 @@ export const mockExpenses = [
 ];
 
 export const mockSwaps = [];
-export const mockApprovalRequests = [];
-export const mockNotifications = [];
+export const mockApprovalRequests = [
+  {
+    id: 'apr1',
+    organizationId: 'org-abutwins-01',
+    referenceNumber: 'APR-2026-000218',
+    type: 'SELL_BELOW_MIN',
+    status: 'PENDING',
+    priority: 'HIGH',
+    entityType: 'SALE',
+    entityRef: 'SO-2026-000218',
+    subject: 'Sale below minimum price',
+    description: 'iPhone 15 Pro 256GB sold at ₦840,000 (min: ₦920,000).',
+    requestedByUserId: 'usr-003',
+    requestedByUserName: 'Fatima Usman',
+    assignedToUserName: 'Branch Manager',
+    createdAt: new Date(),
+  },
+];
+export const mockNotifications = [
+  {
+    id: 'ntf-1',
+    organizationId: 'org-abutwins-01',
+    userId: 'usr-001',
+    type: 'APPROVAL_REQUEST',
+    title: 'Approval needed',
+    body: 'Sale below minimum price — ₦840,000',
+    icon: 'approval',
+    isRead: false,
+    createdAt: new Date(),
+  },
+];
 export const mockSalesOrders = [];
 export const mockTransfers = [];

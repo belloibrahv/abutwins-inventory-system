@@ -3,12 +3,15 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { useOfflineSync } from '@/offline/useOfflineSync';
+import { canAccessRoute } from '@/lib/rbac';
+import { useAppStore } from '@/lib/store';
 
 interface NavItem {
   label: string;
   href: string;
-  icon: string; // Material Symbol name
+  icon: string;
   badge?: string | number;
   badgeVariant?: 'default' | 'alert' | 'success';
 }
@@ -18,17 +21,23 @@ interface NavGroup {
   items: NavItem[];
 }
 
-export const Sidebar: React.FC = () => {
+interface SidebarProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
   const pathname = usePathname();
+  const { data: session, status } = useSession();
   const { pendingCount, conflictCount } = useOfflineSync();
+  const pendingApprovals = useAppStore((s) => s.approvals.filter((a) => a.status === 'PENDING').length);
   const [collapsed, setCollapsed] = useState(false);
+  const role = session?.user?.role;
 
   const navGroups: NavGroup[] = [
     {
       label: 'Command Center',
-      items: [
-        { label: 'Dashboard', href: '/', icon: 'space_dashboard' },
-      ],
+      items: [{ label: 'Dashboard', href: '/', icon: 'space_dashboard' }],
     },
     {
       label: 'Operations',
@@ -67,7 +76,7 @@ export const Sidebar: React.FC = () => {
       label: 'Management',
       items: [
         { label: 'Branches', href: '/branches', icon: 'store' },
-        { label: 'Approvals', href: '/approvals', icon: 'approval', badge: 3, badgeVariant: 'alert' },
+        { label: 'Approvals', href: '/approvals', icon: 'approval', badge: pendingApprovals > 0 ? pendingApprovals : undefined, badgeVariant: 'alert' },
         { label: 'Audit Trail', href: '/audit', icon: 'security' },
       ],
     },
@@ -86,40 +95,61 @@ export const Sidebar: React.FC = () => {
     },
   ];
 
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => status === 'loading' || canAccessRoute(role, item.href)),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const desktopCollapsed = collapsed;
+
   return (
     <aside
-      className={`${collapsed ? 'w-16' : 'w-[260px]'} bg-white border-r border-brand-gray-200 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden`}
+      className={`
+        bg-white border-r border-brand-gray-200 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
+        fixed inset-y-0 left-0 z-50 md:static md:z-auto
+        ${open ? 'translate-x-0' : '-translate-x-full'}
+        md:translate-x-0
+        ${desktopCollapsed ? 'md:w-16' : 'md:w-[260px]'}
+        w-[260px]
+      `}
       style={{ boxShadow: 'var(--md-elevation-1)' }}
     >
-      {/* Brand Header */}
       <div className="px-4 py-4 border-b border-brand-gray-100 bg-gradient-to-r from-brand-blue-dark to-brand-blue flex items-center gap-3 min-h-[64px]">
         <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
           <span className="material-symbols-rounded text-white text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>inventory_2</span>
         </div>
-        {!collapsed && (
+        {(!desktopCollapsed || open) && (
           <div className="min-w-0">
             <p className="text-[11px] font-black uppercase tracking-widest text-blue-200 leading-none">Abu Twins</p>
             <p className="text-sm font-bold text-white truncate leading-tight">ATEOP Platform</p>
           </div>
         )}
         <button
+          type="button"
+          onClick={onClose}
+          className="ml-auto p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-all shrink-0 md:hidden"
+          aria-label="Close navigation"
+        >
+          <span className="material-symbols-rounded text-sm">close</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setCollapsed(!collapsed)}
-          className="ml-auto p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-all shrink-0"
+          className="ml-auto p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-all shrink-0 hidden md:block"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           <span className="material-symbols-rounded text-sm">{collapsed ? 'menu' : 'menu_open'}</span>
         </button>
       </div>
 
-      {/* Scrollable Nav */}
       <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
-        {navGroups.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.label}>
-            {!collapsed && (
-              <p className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-brand-gray-400 mt-2 first:mt-0">
-                {group.label}
-              </p>
-            )}
+            <p className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-brand-gray-400 mt-2 first:mt-0 ${desktopCollapsed ? 'md:hidden' : ''}`}>
+              {group.label}
+            </p>
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
@@ -127,14 +157,15 @@ export const Sidebar: React.FC = () => {
                   <Link
                     key={item.href}
                     href={item.href}
-                    title={collapsed ? item.label : undefined}
-                    className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} px-3 py-2.5 rounded-xl text-sm font-medium transition-all group relative ${
+                    onClick={onClose}
+                    title={desktopCollapsed ? item.label : undefined}
+                    className={`flex items-center ${desktopCollapsed ? 'md:justify-center' : 'justify-between'} px-3 py-2.5 rounded-xl text-sm font-medium transition-all group relative ${
                       isActive
                         ? 'bg-brand-blue text-white shadow-sm'
                         : 'text-brand-gray-600 hover:bg-brand-blue/8 hover:text-brand-blue'
                     }`}
                   >
-                    <div className={`flex items-center ${collapsed ? '' : 'gap-3'}`}>
+                    <div className={`flex items-center ${desktopCollapsed ? 'md:gap-0' : 'gap-3'} gap-3`}>
                       <span
                         className={`material-symbols-rounded text-[20px] shrink-0 transition-transform group-hover:scale-105 ${
                           isActive ? 'text-white' : 'text-brand-gray-400 group-hover:text-brand-blue'
@@ -143,12 +174,12 @@ export const Sidebar: React.FC = () => {
                       >
                         {item.icon}
                       </span>
-                      {!collapsed && <span>{item.label}</span>}
+                      <span className={desktopCollapsed ? 'md:hidden' : ''}>{item.label}</span>
                     </div>
 
-                    {!collapsed && item.badge !== undefined && (
+                    {item.badge !== undefined && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold leading-none ${desktopCollapsed ? 'md:hidden' : ''} ${
                           item.badgeVariant === 'alert'
                             ? 'bg-red-500 text-white animate-pulse'
                             : item.badgeVariant === 'success'
@@ -167,9 +198,8 @@ export const Sidebar: React.FC = () => {
         ))}
       </nav>
 
-      {/* Footer status */}
-      {!collapsed && (
-        <div className="p-3 m-2 rounded-xl bg-brand-blue/5 border border-brand-blue/10">
+      {(!desktopCollapsed || open) && (
+        <div className={`p-3 m-2 rounded-xl bg-brand-blue/5 border border-brand-blue/10 ${desktopCollapsed ? 'md:hidden' : ''}`}>
           <div className="flex items-center gap-2 mb-1">
             <span className="w-2 h-2 rounded-full bg-brand-olive animate-pulse-dot" />
             <span className="text-[11px] font-bold text-brand-blue-dark">System Online</span>

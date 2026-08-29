@@ -16,21 +16,24 @@ import {
   Building2,
   DollarSign,
 } from 'lucide-react';
-import { mockSwapDeals, mockDevices, mockLocations } from '@/lib/mockData';
+import { useAppStore } from '@/lib/store';
 import { isValidLuhn } from '@abutwins/validation';
 import { ReceiptModal, ReceiptData } from '@/components/common/ReceiptModal';
+import { formatNaira } from '@/lib/format';
+import { useSession } from 'next-auth/react';
+import type { DeviceCondition } from '@abutwins/types';
 
 export default function SwapsPage() {
-  const [swaps, setSwaps] = useState(mockSwapDeals);
+  const { data: session } = useSession();
+  const { swaps, devices, locations, currentLocationId, completeSwap } = useAppStore();
   const [showModal, setShowModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
+  const [formError, setFormError] = useState('');
 
-
-  // Form State
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [locationId, setLocationId] = useState('loc-ikj-store');
+  const [locationId, setLocationId] = useState(currentLocationId || 'loc-ikj-store');
 
   // Trade-In Phone
   const [tradeInBrand, setTradeInBrand] = useState('Apple');
@@ -52,7 +55,7 @@ export default function SwapsPage() {
   const [overridePasscode, setOverridePasscode] = useState('');
   const [overrideError, setOverrideError] = useState('');
 
-  const availableOutgoingDevices = mockDevices.filter(
+  const availableOutgoingDevices = devices.filter(
     (d) => (d.status === 'AVAILABLE' || d.status === 'AT_STORE') && d.currentLocationId === locationId
   );
 
@@ -81,67 +84,59 @@ export default function SwapsPage() {
 
   const handleCreateSwap = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
 
     if (!isImeiValid) {
-      alert('Please enter a valid 15-digit IMEI for the trade-in phone (Luhn algorithm verification).');
+      setFormError('Enter a valid 15-digit IMEI for the trade-in phone (Luhn check).');
       return;
     }
 
     if (isBelowCost && !isOverrideActive) {
-      alert('Floor Price Protection: Selling price cannot be set lower than the unit cost without supervisor passcode.');
+      setFormError('Floor price protection: selling price cannot go below unit cost without a supervisor passcode.');
       return;
     }
 
-    const newSwap = {
-      id: `swp-${Date.now()}`,
-      referenceNumber: `SWP-2026-${Math.floor(100000 + Math.random() * 900000)}`,
-      organizationId: 'org-abutwins-01',
-      customerId: `cust-${Date.now()}`,
+    if (!selectedDevice) {
+      setFormError('Select an outgoing device at this hub.');
+      return;
+    }
+
+    const result = completeSwap({
       customerName,
       customerPhone,
       locationId,
-      locationName: mockLocations.find((l) => l.id === locationId)?.name || 'Store',
-      status: 'COMPLETED',
       tradeIn: {
         brandName: tradeInBrand,
         modelName: tradeInModel,
         imei1: tradeInImei1,
-        condition: tradeInCondition,
+        condition: tradeInCondition as DeviceCondition,
         valuationAmount: valuation,
         notes: tradeInNotes,
       },
-      outgoing: {
-        deviceId: selectedDevice?.id,
-        productId: selectedDevice?.productId,
-        productName: selectedDevice?.productName,
-        imei1: selectedDevice?.imei1,
-        sellingPrice: outgoingPrice,
-        costPrice: costFloorPrice,
-        isPriceOverridden: isOverrideActive,
-      },
-      outgoingDevicePrice: outgoingPrice,
-      tradeInValuation: valuation,
+      outgoingDeviceId: selectedDevice.id,
+      sellingPrice: outgoingPrice,
       processingFee: fee,
-      topUpAmountDue: topUpDue,
       amountPaid: amountPaid || topUpDue,
-      balanceDue: balanceRemaining,
       paymentMethod,
-      handledByUserId: 'usr-admin-01',
-      handledByUserName: 'Alhaji Abubakar',
-      notes: `Trade-in swap: ${tradeInBrand} ${tradeInModel} for ${selectedDevice?.productName}`,
-      createdAt: new Date().toISOString(),
-    };
+      isPriceOverridden: isOverrideActive,
+      handledByUserName: session?.user?.name || undefined,
+    });
 
-    setSwaps([newSwap, ...swaps]);
+    if (result.error || !result.swap) {
+      setFormError(result.error || 'Could not complete swap.');
+      return;
+    }
+
+    const newSwap = result.swap;
 
     setActiveReceipt({
       type: 'SWAP',
       referenceNumber: newSwap.referenceNumber,
       date: new Date().toLocaleString(),
-      storeName: mockLocations.find((l) => l.id === locationId)?.name || 'Lagos Ikeja Store',
-      storeAddress: 'Computer Village, Ikeja, Lagos',
+      storeName: locations.find((l) => l.id === locationId)?.name || 'Lagos Ikeja Store',
+      storeAddress: locations.find((l) => l.id === locationId)?.address || 'Computer Village, Ikeja, Lagos',
       storePhone: '0803-100-2000',
-      cashierName: 'Alhaji Abubakar',
+      cashierName: session?.user?.name || 'Cashier',
       customerName,
       customerPhone,
       tradeInItem: {
@@ -165,6 +160,7 @@ export default function SwapsPage() {
       paymentMethod,
     });
 
+    setFormError('');
     setShowModal(false);
     resetForm();
   };
@@ -192,8 +188,13 @@ export default function SwapsPage() {
       s.outgoing.imei1.includes(searchQuery)
   );
 
+  const swapVolume = swaps.reduce((sum, s) => sum + s.topUpAmountDue, 0);
+  const tradeInValue = swaps.reduce((sum, s) => sum + s.tradeInValuation, 0);
+  const topUps = swaps.reduce((sum, s) => sum + s.amountPaid, 0);
+  const overriddenCount = swaps.filter((s) => s.outgoing.isPriceOverridden).length;
+
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto">
       <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
 
       {/* Header */}
@@ -225,25 +226,25 @@ export default function SwapsPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
         <div className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm">
           <span className="text-xs font-bold text-brand-gray-500 uppercase tracking-wider">Total Swap Volume</span>
-          <p className="text-2xl font-black text-brand-blue-dark mt-1">₦4,800,000</p>
-          <span className="text-[11px] text-brand-olive font-semibold">6 deals processed this month</span>
+          <p className="text-2xl font-black text-brand-blue-dark mt-1">{formatNaira(swapVolume)}</p>
+          <span className="text-[11px] text-brand-olive font-semibold">{swaps.length} deals in the ledger</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm">
           <span className="text-xs font-bold text-brand-gray-500 uppercase tracking-wider">Total Traded-In Value</span>
-          <p className="text-2xl font-black text-brand-charcoal mt-1">₦2,950,000</p>
+          <p className="text-2xl font-black text-brand-charcoal mt-1">{formatNaira(tradeInValue)}</p>
           <span className="text-[11px] text-brand-gray-500 font-medium">Added to available used stock</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm">
           <span className="text-xs font-bold text-brand-gray-500 uppercase tracking-wider">Cash Top-Ups Collected</span>
-          <p className="text-2xl font-black text-emerald-600 mt-1">₦1,850,000</p>
+          <p className="text-2xl font-black text-emerald-600 mt-1">{formatNaira(topUps)}</p>
           <span className="text-[11px] text-emerald-700 font-medium">100% bank transfer & cash settlement</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm">
           <span className="text-xs font-bold text-brand-gray-500 uppercase tracking-wider">Floor Price Violations Blocked</span>
-          <p className="text-2xl font-black text-amber-600 mt-1">3 Prevented</p>
+          <p className="text-2xl font-black text-amber-600 mt-1">{overriddenCount} Overrides</p>
           <span className="text-[11px] text-amber-700 font-medium">Cost floor protected margin integrity</span>
         </div>
       </div>
@@ -371,6 +372,11 @@ export default function SwapsPage() {
             </div>
 
             <form onSubmit={handleCreateSwap} className="mt-6 space-y-6">
+              {formError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-800">
+                  {formError}
+                </div>
+              )}
               {/* Section 1: Customer Info & Branch */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -404,7 +410,7 @@ export default function SwapsPage() {
                     onChange={(e) => setLocationId(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-brand-gray-300 text-xs bg-white focus:ring-2 focus:ring-brand-blue focus:outline-none"
                   >
-                    {mockLocations.map((loc) => (
+                    {locations.filter((l) => !l.isVirtual).map((loc) => (
                       <option key={loc.id} value={loc.id}>
                         {loc.name} ({loc.code})
                       </option>

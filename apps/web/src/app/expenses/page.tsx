@@ -16,10 +16,13 @@ import {
   FileText,
   Filter,
 } from 'lucide-react';
-import { mockExpenses, mockLocations } from '@/lib/mockData';
+import { useAppStore } from '@/lib/store';
+import { useSession } from 'next-auth/react';
+import type { ExpenseCategory } from '@abutwins/types';
 
 export default function ExpensesPage() {
-  const [expenses, setExpenses] = useState(mockExpenses);
+  const { data: session } = useSession();
+  const { expenses, locations, recordExpense } = useAppStore();
   const [showModal, setShowModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('ALL');
@@ -48,29 +51,19 @@ export default function ExpensesPage() {
       return;
     }
 
-    const newExpense = {
-      id: `exp-${Date.now()}`,
-      voucherNumber: `EXP-2026-${Math.floor(100000 + Math.random() * 900000)}`,
-      organizationId: 'org-abutwins-01',
-      locationId,
-      locationName: mockLocations.find((l) => l.id === locationId)?.name || 'Store',
-      category,
+    const newExpense = recordExpense({
       title,
-      description,
+      category: category as ExpenseCategory,
       amount,
-      currency: 'NGN',
-      paymentMethod,
+      locationId,
       beneficiaryName,
+      paymentMethod,
       receiptNumber,
-      recordedByUserId: 'usr-admin-01',
-      recordedByUserName: 'Alhaji Abubakar',
-      status: 'APPROVED',
-      createdAt: new Date().toISOString(),
+      description,
       effectiveDate,
-      reasonForBackdating: isBackdated ? reasonForBackdating : undefined,
-    };
-
-    setExpenses([newExpense, ...expenses]);
+      recordedByUserName: session?.user?.name || undefined,
+    });
+    void newExpense;
     setShowModal(false);
     resetForm();
   };
@@ -338,7 +331,7 @@ export default function ExpensesPage() {
                     onChange={(e) => setLocationId(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-brand-gray-300 text-xs bg-white focus:ring-2 focus:ring-brand-blue focus:outline-none"
                   >
-                    {mockLocations.map((loc) => (
+                    {locations.filter((l) => !l.isVirtual).map((loc) => (
                       <option key={loc.id} value={loc.id}>
                         {loc.name}
                       </option>
