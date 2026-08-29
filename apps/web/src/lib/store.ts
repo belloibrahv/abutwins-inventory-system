@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
 import type {
   Device,
   Product,
@@ -30,6 +31,9 @@ import type {
 import { paymentToCashAccount } from './whatsapp';
 import { makeApproval, makeNotification, newId } from './ops';
 import { phonesMatch } from './format';
+import { dexieStateStorage } from './persist';
+import { isValidLuhn, normalizeImei } from '@abutwins/validation';
+import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import {
   mockDevices,
   mockProducts,
@@ -225,7 +229,9 @@ interface AppState {
   updateWhatsappConfig: (patch: Partial<WhatsAppConfig>) => void;
 }
 
-export const useAppStore = create<AppState>((set, get) => ({
+export const useAppStore = create<AppState>()(
+  persist(
+    (set, get) => ({
   currentLocationId: 'loc-lag-wh',
   locations: mockLocations,
   products: mockProducts,
@@ -265,7 +271,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const duplicates: string[] = [];
     const validImeis: string[] = [];
 
-    imeis.forEach((imei) => {
+    imeis.forEach((raw) => {
+      const imei = normalizeImei(raw);
+      if (!isValidLuhn(imei)) {
+        duplicates.push(imei);
+        return;
+      }
       const exists = state.devices.some((d) => d.imei1 === imei || d.imei2 === imei);
       if (exists) {
         duplicates.push(imei);
@@ -318,6 +329,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       devices: [...newDevices, ...state.devices],
       auditEvents: [audit, ...state.auditEvents],
     });
+
+    void enqueueOfflineOperation(
+      'OFFLINE_RECEIVE_DEVICE',
+      { imeis: validImeis, productId, locationId, condition },
+      {
+        organizationId: 'org-abutwins-01',
+        locationId,
+        userId: mockCurrentUser.id,
+        userName: mockCurrentUser.name,
+      }
+    );
 
     return { success: true, addedCount: newDevices.length, duplicates };
   },
@@ -1123,6 +1145,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { error: 'Outgoing device or location not found.' };
     }
 
+    if (!isValidLuhn(normalizeImei(tradeIn.imei1))) {
+      return { error: `IMEI ${tradeIn.imei1} failed Luhn checksum validation.` };
+    }
+
     const duplicate = state.devices.some((d) => d.imei1 === tradeIn.imei1 || d.imei2 === tradeIn.imei1);
     if (duplicate) {
       return { error: `IMEI ${tradeIn.imei1} is already registered in the device ledger.` };
@@ -1513,4 +1539,35 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateWhatsappConfig: (patch) => {
     set((state) => ({ whatsapp: { ...state.whatsapp, ...patch } }));
   },
-}));
+    }),
+    {
+      name: 'ateop-ops-v1',
+      storage: createJSONStorage(() => dexieStateStorage),
+      skipHydration: true,
+      version: 1,
+      partialize: (state) => ({
+        currentLocationId: state.currentLocationId,
+        locations: state.locations,
+        products: state.products,
+        devices: state.devices,
+        transfers: state.transfers,
+        salesOrders: state.salesOrders,
+        returns: state.returns,
+        repairs: state.repairs,
+        auditEvents: state.auditEvents,
+        deviceHistories: state.deviceHistories,
+        swaps: state.swaps,
+        expenses: state.expenses,
+        customers: state.customers,
+        suppliers: state.suppliers,
+        approvals: state.approvals,
+        notifications: state.notifications,
+        cashMovements: state.cashMovements,
+        whatsapp: state.whatsapp,
+        purchaseOrders: state.purchaseOrders,
+        goodsReceipts: state.goodsReceipts,
+        inventoryCounts: state.inventoryCounts,
+      }),
+    }
+  )
+);

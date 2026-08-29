@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { isMfaEnabled, MFA_DEMO_OTP } from '@/lib/persist';
 
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
@@ -26,11 +27,18 @@ export function LoginForm() {
   const callbackUrl = searchParams.get('callbackUrl') || '/';
   const [error, setError] = useState('');
   const [isPending, startTransition] = useTransition();
+  const [otpStep, setOtpStep] = useState(false);
+  const [otp, setOtp] = useState('');
 
   const { register, handleSubmit, setValue, formState: { errors } } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   });
+
+  const finishLogin = () => {
+    router.push(callbackUrl);
+    router.refresh();
+  };
 
   const onSubmit = (data: LoginForm) => {
     setError('');
@@ -42,11 +50,23 @@ export function LoginForm() {
       });
       if (result?.error) {
         setError('Invalid credentials. Please check your email and password.');
-      } else {
-        router.push(callbackUrl);
-        router.refresh();
+        return;
       }
+      if (isMfaEnabled()) {
+        setOtpStep(true);
+        return;
+      }
+      finishLogin();
     });
+  };
+
+  const confirmOtp = () => {
+    if (otp.trim() !== MFA_DEMO_OTP) {
+      setError('Invalid OTP. Demo code is 202626.');
+      return;
+    }
+    setError('');
+    finishLogin();
   };
 
   const fillDemo = (email: string) => {
@@ -82,6 +102,27 @@ export function LoginForm() {
             </div>
           )}
 
+          {otpStep ? (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-300">Enter the 6-digit email OTP to finish signing in.</p>
+              <input
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="202626"
+                className="w-full px-4 py-3 bg-white/8 border border-white/15 rounded-xl text-white text-center tracking-[0.4em] font-mono text-lg focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              />
+              <p className="text-[11px] text-slate-500 text-center">Demo OTP: {MFA_DEMO_OTP}</p>
+              <button
+                type="button"
+                onClick={confirmOtp}
+                className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold rounded-xl"
+              >
+                Verify OTP
+              </button>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-1">
               <label className="text-xs font-medium text-slate-300">Work Email</label>
@@ -125,6 +166,7 @@ export function LoginForm() {
               )}
             </button>
           </form>
+          )}
 
           {/* Demo accounts */}
           <div className="mt-6 pt-6 border-t border-white/10">

@@ -1,6 +1,7 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
+import { isMfaEnabled, setMfaEnabled } from '@/lib/persist';
 
 interface SettingEntry {
   key: string;
@@ -75,7 +76,12 @@ const SETTING_SECTIONS: SettingSection[] = [
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('organization');
   const [saved, setSaved] = useState(false);
+  const [mfaOn, setMfaOn] = useState(true);
   const { whatsapp, updateWhatsappConfig } = useAppStore();
+
+  useEffect(() => {
+    setMfaOn(isMfaEnabled());
+  }, []);
 
   const currentSection = SETTING_SECTIONS.find(s => s.id === activeSection)!;
 
@@ -123,7 +129,27 @@ export default function SettingsPage() {
           </div>
 
           <div className="space-y-5">
-            {activeSection === 'whatsapp' ? (
+            {activeSection === 'security' ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-semibold text-brand-charcoal">Require email OTP at login</p>
+                    <p className="text-[11px] text-brand-gray-400 mt-0.5">Demo OTP is 202626. Disable only on trusted warehouse tablets.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !mfaOn;
+                      setMfaOn(next);
+                      setMfaEnabled(next);
+                    }}
+                    className={`relative inline-flex w-12 h-6 rounded-full transition-colors ${mfaOn ? 'bg-brand-blue' : 'bg-brand-gray-300'}`}
+                  >
+                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${mfaOn ? 'translate-x-6' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+              </div>
+            ) : activeSection === 'whatsapp' ? (
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-4">
                   <p className="text-sm font-semibold text-brand-charcoal">Enable WhatsApp send</p>

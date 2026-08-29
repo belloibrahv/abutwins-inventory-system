@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { formatNaira } from '@/lib/format';
+import { isValidLuhn } from '@abutwins/validation';
 import type { PurchaseOrder } from '@abutwins/types';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -85,6 +86,10 @@ export default function PurchasesPage() {
     e.preventDefault();
     const clean = imeiDraft.trim();
     if (!clean) return;
+    if (!isValidLuhn(clean)) {
+      setReceiveError(`IMEI ${clean} failed Luhn checksum validation.`);
+      return;
+    }
     if (!scannedImeis.includes(clean)) setScannedImeis((prev) => [...prev, clean]);
     setImeiDraft('');
   };

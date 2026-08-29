@@ -18,6 +18,7 @@ export class AbuTwinsOfflineDB extends Dexie {
   locations!: Table<Location, string>;
   offlineQueue!: Table<OfflineOperation, string>;
   syncConflicts!: Table<LocalSyncConflict, number>;
+  appState!: Table<{ id: string; value: string }, string>;
 
   constructor() {
     super('AbuTwins_Operations_DB');
@@ -27,6 +28,14 @@ export class AbuTwinsOfflineDB extends Dexie {
       locations: 'id, code, type',
       offlineQueue: 'operationId, syncStatus, createdAtClient, sequenceNumber, operationType',
       syncConflicts: '++id, operationId, conflictType, resolutionStatus, detectedAt',
+    });
+    this.version(2).stores({
+      devices: 'id, imei1, imei2, serialNumber, productId, status, currentLocationId',
+      products: 'id, sku, barcode, brandId, categoryId',
+      locations: 'id, code, type',
+      offlineQueue: 'operationId, syncStatus, createdAtClient, sequenceNumber, operationType',
+      syncConflicts: '++id, operationId, conflictType, resolutionStatus, detectedAt',
+      appState: 'id',
     });
   }
 }

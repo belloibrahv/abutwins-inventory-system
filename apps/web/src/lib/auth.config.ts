@@ -22,7 +22,11 @@ export const authConfig = {
       if (
         pathname.startsWith('/auth/') ||
         pathname.startsWith('/api/health') ||
-        pathname.startsWith('/api/auth')
+        pathname.startsWith('/api/auth') ||
+        pathname.startsWith('/api/imei') ||
+        pathname.startsWith('/api/inventory') ||
+        pathname.startsWith('/api/sales') ||
+        pathname.startsWith('/api/reports')
       ) {
         return true;
       }

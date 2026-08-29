@@ -25,7 +25,7 @@ import { canAccessRoute } from '@/lib/rbac';
 
 export default function DashboardPage() {
   const { data: session, status } = useSession();
-  const { devices, returns, repairs, auditEvents, currentLocationId, locations } =
+  const { devices, returns, repairs, auditEvents, currentLocationId, locations, salesOrders, expenses, customers, suppliers, swaps } =
     useAppStore();
   const { isOnline, pendingCount, conflictCount } = useOfflineSync();
 
@@ -39,14 +39,20 @@ export default function DashboardPage() {
   const repairingCount = devices.filter((d) => d.status === 'REPAIRING').length;
   const returnsCount = returns.filter((r) => r.status === 'INSPECTING' || r.status === 'REQUESTED').length;
 
+  const liveGross = salesOrders.reduce((sum, s) => sum + s.totalAmount, 0);
+  const liveExpenses = expenses.filter((e) => e.status === 'APPROVED').reduce((sum, e) => sum + e.amount, 0);
+  const liveAR = customers.reduce((sum, c) => sum + (c.outstanding || 0), 0);
+  const liveAP = suppliers.reduce((sum, s) => sum + (s.outstanding || 0), 0);
+  const liveSwapTopUp = swaps.reduce((sum, s) => sum + (s.amountPaid || 0), 0);
+
   const fs = mockFinancialSummary;
-  const netSales = fs.netSalesAmount as number;
+  const netSales = liveGross || (fs.netSalesAmount as number);
   const downSales = fs.returnsAndDownSalesAmount as number;
   const cogs = Math.round(netSales * 0.82);
-  const netProfit = netSales - cogs - (fs.totalExpensesAmount as number);
+  const netProfit = netSales - cogs - (liveExpenses || (fs.totalExpensesAmount as number));
   const profitMargin = netSales > 0 ? ((netProfit / netSales) * 100).toFixed(1) : '0';
-  const customerDebt = mockCustomerDueBalances.reduce((sum, c) => sum + c.outstandingBalance, 0);
-  const supplierDebt = mockSupplierDueBalances.reduce((sum, s) => sum + s.outstandingPayable, 0);
+  const customerDebt = liveAR || mockCustomerDueBalances.reduce((sum, c) => sum + c.outstandingBalance, 0);
+  const supplierDebt = liveAP || mockSupplierDueBalances.reduce((sum, s) => sum + s.outstandingPayable, 0);
 
   return (
     <div className="space-y-8">
@@ -136,14 +142,14 @@ export default function DashboardPage() {
 
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
             <span className="text-[10px] font-bold uppercase text-amber-800">Swap Deals Volume</span>
-            <p className="text-xl font-black text-amber-900 mt-0.5">{formatNaira(fs.totalSwapCashTopUps)}</p>
-            <span className="text-[10px] text-amber-700 font-semibold">{fs.totalSwapDealsCount} trade-in upgrades</span>
+            <p className="text-xl font-black text-amber-900 mt-0.5">{formatNaira(liveSwapTopUp || fs.totalSwapCashTopUps)}</p>
+            <span className="text-[10px] text-amber-700 font-semibold">{swaps.length || fs.totalSwapDealsCount} trade-in upgrades</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
             <span className="text-[10px] font-bold uppercase text-rose-800">Customer Due Pay (A/R)</span>
             <p className="text-xl font-black text-rose-700 mt-0.5">{formatNaira(customerDebt)}</p>
-            <span className="text-[10px] text-rose-600 font-semibold">{mockCustomerDueBalances.length} outstanding debtors</span>
+            <span className="text-[10px] text-rose-600 font-semibold">{customers.filter((c) => (c.outstanding || 0) > 0).length || mockCustomerDueBalances.length} outstanding debtors</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">

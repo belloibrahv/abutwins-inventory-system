@@ -16,7 +16,7 @@ import { useAppStore } from '@/lib/store';
 
 export const GlobalSearchModal: React.FC = () => {
   const router = useRouter();
-  const { isSearchOpen, setSearchOpen, devices, products, salesOrders, returns } = useAppStore();
+  const { isSearchOpen, setSearchOpen, devices, products, salesOrders, returns, customers, suppliers, purchaseOrders, swaps } = useAppStore();
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -67,6 +67,50 @@ export const GlobalSearchModal: React.FC = () => {
       )
     : [];
 
+  const matchedProducts = cleanQuery
+    ? products.filter(
+        (p) =>
+          p.name.toLowerCase().includes(cleanQuery) ||
+          p.sku.toLowerCase().includes(cleanQuery) ||
+          p.barcode?.toLowerCase().includes(cleanQuery)
+      )
+    : [];
+
+  const matchedCustomers = cleanQuery
+    ? customers.filter(
+        (c) =>
+          c.name.toLowerCase().includes(cleanQuery) ||
+          c.phone.toLowerCase().includes(cleanQuery) ||
+          c.email?.toLowerCase().includes(cleanQuery)
+      )
+    : [];
+
+  const matchedSuppliers = cleanQuery
+    ? suppliers.filter(
+        (s) =>
+          s.name.toLowerCase().includes(cleanQuery) ||
+          (s.phone || '').toLowerCase().includes(cleanQuery)
+      )
+    : [];
+
+  const matchedPOs = cleanQuery
+    ? purchaseOrders.filter(
+        (p) =>
+          p.referenceNumber.toLowerCase().includes(cleanQuery) ||
+          p.supplierName.toLowerCase().includes(cleanQuery)
+      )
+    : [];
+
+  const matchedSwaps = cleanQuery
+    ? swaps.filter(
+        (s) =>
+          s.referenceNumber.toLowerCase().includes(cleanQuery) ||
+          s.customerName.toLowerCase().includes(cleanQuery) ||
+          s.tradeIn.imei1.includes(cleanQuery) ||
+          s.outgoing.imei1.includes(cleanQuery)
+      )
+    : [];
+
   const matchedReturns = cleanQuery
     ? returns.filter(
         (r) =>
@@ -75,6 +119,17 @@ export const GlobalSearchModal: React.FC = () => {
           r.scannedImei.includes(cleanQuery)
       )
     : [];
+
+  const hasResults =
+    matchedDevices.length +
+      matchedSales.length +
+      matchedReturns.length +
+      matchedProducts.length +
+      matchedCustomers.length +
+      matchedSuppliers.length +
+      matchedPOs.length +
+      matchedSwaps.length >
+    0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-brand-charcoal/60 backdrop-blur-sm p-4">
@@ -118,7 +173,7 @@ export const GlobalSearchModal: React.FC = () => {
                 Enter an IMEI to view device lifecycle, current location, condition, warranty, and sales history.
               </p>
             </div>
-          ) : matchedDevices.length === 0 && matchedSales.length === 0 && matchedReturns.length === 0 ? (
+          ) : !hasResults ? (
             <div className="text-center py-10">
               <ShieldAlert className="w-8 h-8 text-amber-500 mx-auto mb-2" />
               <p className="text-xs font-bold text-brand-charcoal">No exact matches found</p>
@@ -194,6 +249,110 @@ export const GlobalSearchModal: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+              {matchedCustomers.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-brand-blue px-2 mb-1.5">
+                    Customers ({matchedCustomers.length})
+                  </div>
+                  {matchedCustomers.slice(0, 5).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        router.push('/customers');
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl hover:bg-brand-blue/5"
+                    >
+                      <p className="font-bold text-xs">{c.name}</p>
+                      <p className="text-[11px] text-brand-gray-500">{c.phone}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {matchedProducts.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-brand-blue px-2 mb-1.5">
+                    Products ({matchedProducts.length})
+                  </div>
+                  {matchedProducts.slice(0, 5).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        router.push('/inventory');
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl hover:bg-brand-blue/5"
+                    >
+                      <p className="font-bold text-xs">{p.name}</p>
+                      <p className="text-[11px] font-mono text-brand-gray-500">{p.sku}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {matchedPOs.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-brand-blue px-2 mb-1.5">
+                    Purchase orders ({matchedPOs.length})
+                  </div>
+                  {matchedPOs.slice(0, 5).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        router.push('/purchases');
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl hover:bg-brand-blue/5"
+                    >
+                      <p className="font-bold text-xs font-mono">{p.referenceNumber}</p>
+                      <p className="text-[11px] text-brand-gray-500">{p.supplierName}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {matchedSwaps.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-brand-blue px-2 mb-1.5">
+                    Swaps ({matchedSwaps.length})
+                  </div>
+                  {matchedSwaps.slice(0, 5).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        router.push('/swaps');
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl hover:bg-brand-blue/5"
+                    >
+                      <p className="font-bold text-xs font-mono">{s.referenceNumber}</p>
+                      <p className="text-[11px] text-brand-gray-500">{s.customerName}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {matchedSuppliers.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-brand-blue px-2 mb-1.5">
+                    Suppliers ({matchedSuppliers.length})
+                  </div>
+                  {matchedSuppliers.slice(0, 5).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        router.push('/suppliers');
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl hover:bg-brand-blue/5"
+                    >
+                      <p className="font-bold text-xs">{s.name}</p>
+                    </button>
+                  ))}
                 </div>
               )}
             </>

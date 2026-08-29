@@ -19,6 +19,30 @@ function SessionLocationSync() {
   return null;
 }
 
+function PersistGate({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const unsub = useAppStore.persist.onFinishHydration(() => setReady(true));
+    void useAppStore.persist.rehydrate();
+    if (useAppStore.persist.hasHydrated()) setReady(true);
+    return unsub;
+  }, []);
+
+  if (!ready) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-brand-gray-50">
+        <div className="text-center space-y-2">
+          <div className="w-10 h-10 mx-auto rounded-2xl bg-brand-blue animate-pulse" />
+          <p className="text-xs font-bold text-brand-gray-500">Loading operations ledger…</p>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
@@ -36,8 +60,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider refetchOnWindowFocus={false}>
       <QueryClientProvider client={queryClient}>
-        <SessionLocationSync />
-        {children}
+        <PersistGate>
+          <SessionLocationSync />
+          {children}
+        </PersistGate>
       </QueryClientProvider>
     </SessionProvider>
   );
