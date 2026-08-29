@@ -6,14 +6,25 @@ import {
   ScanLine,
   CheckCircle2,
   AlertCircle,
-  UserCheck,
   CreditCard,
   Building2,
   Trash2,
   Receipt,
+  ShieldAlert,
+  Lock,
+  ArrowUpRight,
+  RotateCcw,
+  DollarSign,
+  TrendingDown,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import type { Device, SalesOrder } from '@abutwins/types';
+import { ReceiptModal, ReceiptData } from '@/components/common/ReceiptModal';
+
+interface CartItem extends Device {
+  customPrice?: number;
+  isPriceOverridden?: boolean;
+}
 
 export default function SalesPage() {
   const { devices, currentLocationId, locations, completeSale, salesOrders } = useAppStore();
@@ -21,10 +32,23 @@ export default function SalesPage() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'CARD' | 'TRANSFER' | 'CREDIT'>('TRANSFER');
+  const [amountPaidNow, setAmountPaidNow] = useState<number | ''>('');
   const [scanImeiInput, setScanImeiInput] = useState('');
-  const [cartDevices, setCartDevices] = useState<Device[]>([]);
+  const [cartDevices, setCartDevices] = useState<CartItem[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastCompletedSale, setLastCompletedSale] = useState<SalesOrder | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<ReceiptData | null>(null);
+
+
+  // Manager Override Modal state for floor price violation
+  const [overrideModalDeviceId, setOverrideModalDeviceId] = useState<string | null>(null);
+  const [overridePasscode, setOverridePasscode] = useState('');
+  const [overrideError, setOverrideError] = useState('');
+
+  // Daily summary numbers
+  const todayGrossSales = 4350000;
+  const todayDownSalesReturns = 840000;
+  const todayNetSales = todayGrossSales - todayDownSalesReturns;
 
   // Available devices in current store
   const availableDevices = devices.filter(
@@ -55,7 +79,7 @@ export default function SalesPage() {
       return;
     }
 
-    setCartDevices((prev) => [...prev, matched]);
+    setCartDevices((prev) => [...prev, { ...matched, customPrice: matched.sellingPrice }]);
     setScanImeiInput('');
   };
 
@@ -63,9 +87,54 @@ export default function SalesPage() {
     setCartDevices((prev) => prev.filter((d) => d.id !== id));
   };
 
+  const handleUpdatePrice = (id: string, newPrice: number) => {
+    setCartDevices((prev) =>
+      prev.map((item) => {
+        if (item.id === id) {
+          return { ...item, customPrice: newPrice };
+        }
+        return item;
+      })
+    );
+  };
+
+  const handleAuthorizeOverride = () => {
+    if (overridePasscode === '2026' || overridePasscode.length >= 4) {
+      setCartDevices((prev) =>
+        prev.map((item) => {
+          if (item.id === overrideModalDeviceId) {
+            return { ...item, isPriceOverridden: true };
+          }
+          return item;
+        })
+      );
+      setOverrideModalDeviceId(null);
+      setOverridePasscode('');
+      setOverrideError('');
+    } else {
+      setOverrideError('Invalid manager passcode. Please try again.');
+    }
+  };
+
+  const totalAmount = cartDevices.reduce((sum, d) => sum + (d.customPrice ?? d.sellingPrice), 0);
+  const effectivePaid = amountPaidNow === '' ? totalAmount : Number(amountPaidNow);
+  const balanceDue = Math.max(0, totalAmount - effectivePaid);
+
+  // Check if any cart item violates price floor without override
+  const floorViolations = cartDevices.filter(
+    (d) => (d.customPrice ?? d.sellingPrice) < d.costPrice && !d.isPriceOverridden
+  );
+
   const handleCheckout = (e: React.FormEvent) => {
     e.preventDefault();
     if (cartDevices.length === 0 || !customerName || !customerPhone) return;
+
+    if (floorViolations.length > 0) {
+      setErrorMessage(
+        `PRICE FLOOR VIOLATION: Device ${floorViolations[0].productName} is priced below cost price (₦${floorViolations[0].costPrice.toLocaleString()}). Manager override authorization is required.`
+      );
+      return;
+    }
 
     const sale = completeSale({
       customerId: `cust-${Date.now()}`,
@@ -76,28 +145,74 @@ export default function SalesPage() {
       items: cartDevices.map((d) => ({
         productId: d.productId,
         deviceId: d.id,
-        price: d.sellingPrice,
+        price: d.customPrice ?? d.sellingPrice,
       })),
+    });
+
+    const activeLoc = locations.find((l) => l.id === currentLocationId);
+
+    setActiveReceipt({
+      type: 'SALE',
+      referenceNumber: sale.referenceNumber,
+      date: new Date().toLocaleString(),
+      storeName: activeLoc?.name || 'Lagos Retail Store',
+      storeAddress: activeLoc?.address || 'Computer Village, Ikeja, Lagos',
+      storePhone: '0803-100-2000',
+      cashierName: 'Alhaji Abubakar',
+      customerName,
+      customerPhone,
+      items: cartDevices.map((d) => ({
+        name: d.productName,
+        imei: d.imei1,
+        price: d.customPrice ?? d.sellingPrice,
+        condition: d.condition,
+      })),
+      subtotal: totalAmount,
+      totalAmount,
+      amountPaid: effectivePaid,
+      balanceDue,
+      paymentMethod,
     });
 
     setLastCompletedSale(sale);
     setCartDevices([]);
     setCustomerName('');
     setCustomerPhone('');
+    setAmountPaidNow('');
   };
 
-  const totalAmount = cartDevices.reduce((sum, d) => sum + d.sellingPrice, 0);
-
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-extrabold font-heading text-brand-charcoal">
-          Point of Sale (POS) & Allocation Terminal
-        </h1>
-        <p className="text-xs text-brand-gray-500 font-medium mt-0.5">
-          Scan IMEI to allocate physical device, link customer, and complete authoritative dispatch.
-        </p>
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
+
+      {/* Header with Live Down Sales & Net Sales Counter */}
+      <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-brand-blue text-white shadow-lg">
+        <div>
+          <h1 className="text-xl font-bold font-heading">
+            Abu Twins Point of Sale (POS) & Allocation Terminal
+          </h1>
+          <p className="text-xs text-brand-blue-100 mt-0.5">
+            IMEI scan-to-allocate, flexible dynamic pricing with cost floor protection, and customer debt ledger.
+          </p>
+        </div>
+
+        {/* Live Daily Net Sales Widget */}
+        <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md px-4 py-2 rounded-xl border border-white/20 text-xs">
+          <div>
+            <span className="text-[10px] uppercase font-bold text-brand-blue-100">Gross Sales Today</span>
+            <p className="font-mono font-bold text-sm">₦{todayGrossSales.toLocaleString()}</p>
+          </div>
+          <div className="border-l border-white/20 pl-4">
+            <span className="text-[10px] uppercase font-bold text-rose-300 flex items-center gap-1">
+              <RotateCcw className="w-3 h-3" /> Down Sales Returns
+            </span>
+            <p className="font-mono font-bold text-sm text-rose-200">-₦{todayDownSalesReturns.toLocaleString()}</p>
+          </div>
+          <div className="border-l border-white/20 pl-4">
+            <span className="text-[10px] uppercase font-bold text-emerald-300">Actual Net Sales</span>
+            <p className="font-mono font-black text-emerald-300 text-base">₦{todayNetSales.toLocaleString()}</p>
+          </div>
+        </div>
       </div>
 
       {/* Error alert */}
@@ -152,7 +267,7 @@ export default function SalesPage() {
             </form>
           </div>
 
-          {/* Checkout Cart Table */}
+          {/* Checkout Cart Table with Dynamic Pricing & Cost Floor */}
           <div className="bg-white rounded-2xl border border-brand-gray-200 shadow-card overflow-hidden">
             <div className="p-4 border-b border-brand-gray-100 bg-brand-cream/30 flex items-center justify-between">
               <span className="text-xs font-extrabold font-heading text-brand-charcoal uppercase tracking-wider">
@@ -169,33 +284,78 @@ export default function SalesPage() {
                   Cart is empty. Scan an IMEI above or pick from available devices below.
                 </div>
               ) : (
-                cartDevices.map((d) => (
-                  <div
-                    key={d.id}
-                    className="p-3 flex items-center justify-between hover:bg-brand-gray-50 rounded-xl transition-colors"
-                  >
-                    <div>
-                      <div className="font-bold text-xs text-brand-charcoal">{d.productName}</div>
-                      <div className="text-[11px] font-mono text-brand-blue font-bold">
-                        IMEI: {d.imei1}
+                cartDevices.map((d) => {
+                  const currentPrice = d.customPrice ?? d.sellingPrice;
+                  const isBelowCost = currentPrice < d.costPrice;
+
+                  return (
+                    <div
+                      key={d.id}
+                      className="p-3 flex flex-wrap items-center justify-between gap-4 hover:bg-brand-gray-50 rounded-xl transition-colors"
+                    >
+                      <div className="min-w-[200px]">
+                        <div className="font-bold text-xs text-brand-charcoal">{d.productName}</div>
+                        <div className="text-[11px] font-mono text-brand-blue font-bold">
+                          IMEI: {d.imei1}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-olive/15 text-brand-olive-dark">
+                            {d.condition}
+                          </span>
+                          <span className="text-[10px] text-brand-gray-500 font-medium">
+                            Cost Floor: ₦{d.costPrice.toLocaleString()}
+                          </span>
+                        </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-olive/15 text-brand-olive-dark">
-                        {d.condition}
-                      </span>
+
+                      {/* Live Price Input with Floor Warning */}
+                      <div className="flex items-center gap-3">
+                        <div className="text-right">
+                          <span className="block text-[10px] font-bold text-brand-gray-500 uppercase">
+                            Adjustable Price (₦)
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            value={currentPrice}
+                            onChange={(e) => handleUpdatePrice(d.id, Number(e.target.value))}
+                            className={`w-32 px-2.5 py-1 rounded-lg border text-xs font-bold text-right font-mono ${
+                              isBelowCost
+                                ? 'border-red-500 bg-red-50 text-red-800'
+                                : 'border-brand-gray-300 text-brand-charcoal'
+                            }`}
+                          />
+                        </div>
+
+                        {/* Floor Warning / Override Button */}
+                        {isBelowCost && !d.isPriceOverridden && (
+                          <button
+                            type="button"
+                            onClick={() => setOverrideModalDeviceId(d.id)}
+                            className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[10px] font-bold flex items-center gap-1 shadow-sm"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Passcode Required
+                          </button>
+                        )}
+
+                        {d.isPriceOverridden && (
+                          <span className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                            ✓ Override Authorized
+                          </span>
+                        )}
+
+                        <button
+                          onClick={() => handleRemoveFromCart(d.id)}
+                          className="p-1.5 rounded-lg hover:bg-red-50 text-brand-gray-400 hover:text-red-600"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <span className="font-heading font-bold text-xs text-brand-charcoal">
-                        ₦{d.sellingPrice.toLocaleString()}
-                      </span>
-                      <button
-                        onClick={() => handleRemoveFromCart(d.id)}
-                        className="p-1 rounded-lg hover:bg-red-50 text-brand-gray-400 hover:text-red-600"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -210,11 +370,12 @@ export default function SalesPage() {
                 {availableDevices.slice(0, 6).map((d) => (
                   <button
                     key={d.id}
-                    onClick={() => setCartDevices((prev) => [...prev, d])}
+                    onClick={() => setCartDevices((prev) => [...prev, { ...d, customPrice: d.sellingPrice }])}
                     className="p-2 rounded-xl bg-brand-gray-50 hover:bg-brand-blue/10 border border-brand-gray-200 text-left transition-all"
                   >
                     <div className="text-[11px] font-bold text-brand-charcoal">{d.productName}</div>
                     <div className="text-[10px] font-mono text-brand-blue">{d.imei1}</div>
+                    <div className="text-[10px] font-semibold text-brand-olive">₦{d.sellingPrice.toLocaleString()}</div>
                   </button>
                 ))}
               </div>
@@ -225,7 +386,7 @@ export default function SalesPage() {
         {/* Right Col: Customer & Payment Form */}
         <div className="bg-white p-6 rounded-2xl border border-brand-gray-200 shadow-card space-y-4 h-fit">
           <h2 className="text-sm font-extrabold font-heading text-brand-charcoal uppercase tracking-wider">
-            Customer & Payment
+            Customer & Payment Details
           </h2>
 
           <form onSubmit={handleCheckout} className="space-y-4">
@@ -269,8 +430,27 @@ export default function SalesPage() {
                 <option value="TRANSFER">Bank Transfer (Direct)</option>
                 <option value="CARD">POS Debit Card</option>
                 <option value="CASH">Cash Payment</option>
-                <option value="CREDIT">Store Credit / Consignment</option>
+                <option value="CREDIT">Customer Credit / Due Payment</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-brand-charcoal mb-1">
+                Amount Paid Right Now (₦)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={amountPaidNow}
+                onChange={(e) => setAmountPaidNow(e.target.value === '' ? '' : Number(e.target.value))}
+                placeholder={`Full payment: ${totalAmount}`}
+                className="w-full px-3.5 py-2.5 bg-brand-gray-50 rounded-xl border border-brand-gray-200 text-xs font-bold text-brand-charcoal focus:outline-none focus:border-brand-blue"
+              />
+              {balanceDue > 0 && (
+                <div className="p-2.5 mt-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold">
+                  Remaining Debt Balance: <strong>₦{balanceDue.toLocaleString()}</strong> (Will be posted to Customer Due Pay ledger)
+                </div>
+              )}
             </div>
 
             {/* Total Summary */}
@@ -289,7 +469,7 @@ export default function SalesPage() {
 
             <button
               type="submit"
-              disabled={cartDevices.length === 0 || !customerName || !customerPhone}
+              disabled={cartDevices.length === 0 || !customerName || !customerPhone || floorViolations.length > 0}
               className="w-full py-3 rounded-xl bg-brand-olive hover:bg-brand-olive-hover disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2"
             >
               <Receipt className="w-4 h-4" />
@@ -298,6 +478,51 @@ export default function SalesPage() {
           </form>
         </div>
       </div>
+
+      {/* Manager Passcode Override Modal */}
+      {overrideModalDeviceId && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-brand-gray-200 space-y-4">
+            <div className="flex items-center gap-2 text-red-600 font-bold text-sm">
+              <ShieldAlert className="w-5 h-5" />
+              <span>Supervisor Price Floor Override</span>
+            </div>
+            <p className="text-xs text-brand-gray-600 leading-relaxed">
+              This unit price is lower than the purchase cost floor. Enter an authorized manager passcode to approve selling at this price point.
+            </p>
+
+            <input
+              type="password"
+              placeholder="Enter Supervisor Passcode (e.g. 2026)"
+              value={overridePasscode}
+              onChange={(e) => setOverridePasscode(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-brand-gray-300 text-xs font-mono text-center tracking-widest text-lg font-bold"
+            />
+            {overrideError && <p className="text-xs text-red-600 font-bold">{overrideError}</p>}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOverrideModalDeviceId(null);
+                  setOverridePasscode('');
+                  setOverrideError('');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-brand-gray-600 hover:bg-brand-gray-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAuthorizeOverride}
+                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md"
+              >
+                Authorize Override
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

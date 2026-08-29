@@ -78,12 +78,65 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Executive Financial Performance Banner */}
+      <div className="p-6 rounded-2xl bg-white border border-brand-gray-200 shadow-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-brand-gray-100 pb-3">
+          <div className="flex items-center gap-2">
+            <span className="p-2 rounded-xl bg-brand-blue/10 text-brand-blue">
+              <TrendingUp className="w-4 h-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-brand-blue-dark">Monthly Financial & Operations Snapshot</h2>
+              <p className="text-[11px] text-brand-gray-500">Real-time net sales (after down sales deductions) & debt ledger.</p>
+            </div>
+          </div>
+          <Link
+            href="/reports"
+            className="text-xs font-bold text-brand-blue hover:text-brand-blue-dark flex items-center gap-1"
+          >
+            Full Financial Reports <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
+          <div className="p-3.5 rounded-xl bg-brand-blue/5 border border-brand-blue/10">
+            <span className="text-[10px] font-bold uppercase text-brand-gray-500">Adjusted Net Sales</span>
+            <p className="text-xl font-black text-brand-blue-dark mt-0.5">₦41,650,000</p>
+            <span className="text-[10px] text-rose-600 font-bold">-₦1,850k down sales</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+            <span className="text-[10px] font-bold uppercase text-emerald-800">Net Operating Profit</span>
+            <p className="text-xl font-black text-emerald-800 mt-0.5">₦6,830,000</p>
+            <span className="text-[10px] text-emerald-700 font-semibold">16.4% net profit margin</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+            <span className="text-[10px] font-bold uppercase text-amber-800">Swap Deals Volume</span>
+            <p className="text-xl font-black text-amber-900 mt-0.5">₦4,800,000</p>
+            <span className="text-[10px] text-amber-700 font-semibold">6 trade-in upgrades</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+            <span className="text-[10px] font-bold uppercase text-rose-800">Customer Due Pay (A/R)</span>
+            <p className="text-xl font-black text-rose-700 mt-0.5">₦3,120,000</p>
+            <span className="text-[10px] text-rose-600 font-semibold">2 outstanding debtors</span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">
+            <span className="text-[10px] font-bold uppercase text-purple-800">Supplier Due Pay (A/P)</span>
+            <p className="text-xl font-black text-purple-900 mt-0.5">₦7,000,000</p>
+            <span className="text-[10px] text-purple-700 font-semibold">Pending shipment balance</span>
+          </div>
+        </div>
+      </div>
+
       {/* KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Valuation */}
         <div className="bg-white p-5 rounded-2xl border border-brand-gray-200 shadow-card">
           <div className="flex items-center justify-between text-brand-gray-500 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-brand-blue">Total Inventory Value</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-brand-blue">Total Stock On-Hand</span>
             <span className="p-2 rounded-xl bg-brand-blue/10 text-brand-blue">
               <TrendingUp className="w-4 h-4" />
             </span>

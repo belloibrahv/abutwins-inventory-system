@@ -36,6 +36,11 @@ model Organization {
   syncOperations   SyncOperation[]
   syncConflicts    SyncConflict[]
   auditEvents      AuditEvent[]
+  expenses         Expense[]
+  payments         Payment[]
+  swaps            Swap[]
+  approvalRequests ApprovalRequest[]
+  notifications    Notification[]
 }
 
 model Location {
@@ -546,4 +551,163 @@ model AuditEvent {
 
   @@index([organizationId, timestamp])
   @@index([entityId])
+}
+
+// ----------------------------------------------------
+// 14. Expenses & Finance
+// ----------------------------------------------------
+model Expense {
+  id                  String   @id @default(uuid())
+  organizationId      String
+  locationId          String?
+  referenceNumber     String
+  category            String   // RENT, FUEL, UTILITY, SALARY, LOGISTICS, MAINTENANCE, MARKETING, OTHER
+  description         String
+  amount              Float
+  currency            String   @default("NGN")
+  paymentMethod       String   @default("CASH") // CASH, TRANSFER, POS
+  receiptUrl          String?
+  recordedByUserId    String
+  recordedByUserName  String
+  approvalStatus      String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  approvedByUserId    String?
+  expenseDate         DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, referenceNumber])
+  @@index([organizationId, expenseDate])
+  @@index([category])
+}
+
+model Payment {
+  id                  String   @id @default(uuid())
+  organizationId      String
+  referenceNumber     String
+  entityType          String   // CUSTOMER, SUPPLIER
+  entityId            String
+  entityName          String
+  linkedOrderType     String?  // SALE, PURCHASE
+  linkedOrderId       String?
+  linkedOrderRef      String?
+  amount              Float
+  currency            String   @default("NGN")
+  paymentMethod       String   // CASH, POS, TRANSFER, CREDIT, MOBILE_MONEY
+  direction           String   // INBOUND (customer pays us), OUTBOUND (we pay supplier)
+  notes               String?
+  recordedByUserId    String
+  recordedByUserName  String
+  paymentDate         DateTime @default(now())
+  createdAt           DateTime @default(now())
+
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, referenceNumber])
+  @@index([organizationId, entityType, entityId])
+  @@index([paymentDate])
+}
+
+// ----------------------------------------------------
+// 15. Swap Management
+// ----------------------------------------------------
+model Swap {
+  id                   String   @id @default(uuid())
+  referenceNumber      String
+  organizationId       String
+  locationId           String
+  customerId           String
+  customerName         String
+  customerPhone        String?
+
+  incomingImei         String
+  incomingDeviceId     String?
+  incomingProductName  String
+  incomingCondition    String
+  incomingValuation    Float    @default(0)
+
+  outgoingDeviceId     String
+  outgoingImei         String
+  outgoingProductName  String
+  outgoingSellingPrice Float    @default(0)
+
+  priceDifference      Float    @default(0)
+  additionalPayment    Float    @default(0)
+  paymentMethod        String   @default("CASH")
+
+  status               String   @default("COMPLETED") // DRAFT, COMPLETED, CANCELLED
+  notes                String?
+  processedByUserId    String
+  processedByUserName  String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, referenceNumber])
+  @@index([organizationId, createdAt])
+  @@index([incomingImei])
+}
+
+// ----------------------------------------------------
+// 16. Approval Engine
+// ----------------------------------------------------
+model ApprovalRequest {
+  id                  String   @id @default(uuid())
+  organizationId      String
+  referenceNumber     String
+  type                String   // SELL_BELOW_MIN, STOCK_ADJUSTMENT, EXPENSE_THRESHOLD, LARGE_REFUND, WRITE_OFF, TRANSFER
+  status              String   @default("PENDING") // PENDING, APPROVED, REJECTED, ESCALATED, EXPIRED
+  priority            String   @default("MEDIUM")  // LOW, MEDIUM, HIGH, CRITICAL
+
+  entityType          String   // SALE, EXPENSE, ADJUSTMENT, RETURN, TRANSFER
+  entityId            String?
+  entityRef           String?
+  subject             String
+  description         String
+  metadata            Json?
+
+  requestedByUserId   String
+  requestedByUserName String
+  requestedAt         DateTime @default(now())
+
+  assignedToUserId    String?
+  assignedToUserName  String?
+  respondedAt         DateTime?
+  responseNotes       String?
+  expiresAt           DateTime?
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, referenceNumber])
+  @@index([organizationId, status])
+  @@index([assignedToUserId, status])
+}
+
+// ----------------------------------------------------
+// 17. Notification System
+// ----------------------------------------------------
+model Notification {
+  id              String    @id @default(uuid())
+  organizationId  String
+  userId          String
+  type            String    // LOW_STOCK, APPROVAL_REQUEST, TRANSFER_REQUEST, OVERDUE_DEBT, REPAIR_COMPLETE, SYSTEM
+  title           String
+  body            String
+  icon            String?
+  linkType        String?   // DEVICE, SALE, TRANSFER, RETURN, REPAIR, EXPENSE, APPROVAL
+  linkId          String?
+  isRead          Boolean   @default(false)
+  readAt          DateTime?
+  sentVia         String[]  @default(["IN_APP"]) // IN_APP, EMAIL, WHATSAPP
+  createdAt       DateTime  @default(now())
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId, isRead])
+  @@index([createdAt])
 }

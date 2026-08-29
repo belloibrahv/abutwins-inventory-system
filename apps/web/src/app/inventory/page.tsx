@@ -12,28 +12,41 @@ import {
   ScanLine,
   ShieldCheck,
   Plus,
+  Building2,
+  Store,
+  Warehouse,
+  Wrench,
+  AlertTriangle,
+  Scale,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { mockBranchStockSummaries, mockLocations } from '@/lib/mockData';
 
 export default function InventoryPage() {
   const { products, devices, currentLocationId, locations } = useAppStore();
-  const [activeTab, setActiveTab] = useState<'balances' | 'counts'>('balances');
+  const [activeTab, setActiveTab] = useState<'branch_matrix' | 'balances' | 'reconciliation'>('branch_matrix');
 
-  // Stock count state
-  const [isCounting, setIsCounting] = useState(false);
+  // Multi-branch state
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
+
+  // Stock count & reconciliation state
+  const [countLocationId, setCountLocationId] = useState('loc-ikj-store');
   const [countInputImei, setCountInputImei] = useState('');
   const [countedImeis, setCountedImeis] = useState<string[]>([]);
   const [isCountCompleted, setIsCountCompleted] = useState(false);
+  const [isBalanced, setIsBalanced] = useState(false);
+  const [adjustmentReason, setAdjustmentReason] = useState('');
+  const [showBalancingModal, setShowBalancingModal] = useState(false);
 
   const currentLocation = locations.find((l) => l.id === currentLocationId);
 
-  // Filter devices in current location
-  const locationDevices = devices.filter((d) => d.currentLocationId === currentLocationId);
-  const expectedImeis = locationDevices.map((d) => d.imei1);
+  // Filter devices in target count location
+  const countLocationDevices = devices.filter((d) => d.currentLocationId === countLocationId);
+  const expectedImeis = countLocationDevices.map((d) => d.imei1);
 
   // Group by product
   const productBalances = products.map((prod) => {
-    const matching = locationDevices.filter((d) => d.productId === prod.id);
+    const matching = countLocationDevices.filter((d) => d.productId === prod.id);
     const available = matching.filter((d) => d.status === 'AVAILABLE' || d.status === 'AT_STORE').length;
     const reserved = matching.filter((d) => d.status === 'RESERVED' || d.status === 'IN_TRANSIT').length;
     const total = matching.length;
@@ -61,48 +74,141 @@ export default function InventoryPage() {
   const missingImeis = expectedImeis.filter((imei) => !countedImeis.includes(imei));
   const unexpectedImeis = countedImeis.filter((imei) => !expectedImeis.includes(imei));
 
+  const handleCommitStockBalancing = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustmentReason) return;
+    setIsBalanced(true);
+    setShowBalancingModal(false);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold font-heading text-brand-charcoal">
-            Inventory Ledger & Physical Stock Audit
-          </h1>
-          <p className="text-xs text-brand-gray-500 font-medium mt-0.5">
-            Active stock balances, serial valuation, and cycle count variance reconciliation.
-          </p>
+          <div className="flex items-center gap-3 mb-1">
+            <div className="p-2.5 rounded-xl bg-brand-blue/10 text-brand-blue">
+              <Boxes className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-brand-blue-dark">
+                Multi-Branch Stock Matrix & Reconciliation
+              </h1>
+              <p className="text-xs text-brand-gray-500 font-medium">
+                Per-branch inventory segregation, individual shop availability, and physical audit balancing.
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Tab Buttons */}
-        <div className="flex bg-brand-gray-200/70 p-1 rounded-xl gap-1 self-start sm:self-auto">
+        <div className="flex bg-white p-1 rounded-2xl border border-brand-gray-200 shadow-sm gap-1 self-start sm:self-auto">
+          <button
+            onClick={() => setActiveTab('branch_matrix')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'branch_matrix' ? 'bg-brand-blue text-white shadow-sm' : 'text-brand-charcoal hover:bg-brand-gray-100'
+            }`}
+          >
+            Multi-Branch Stock Trail
+          </button>
           <button
             onClick={() => setActiveTab('balances')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === 'balances' ? 'bg-white text-brand-blue shadow-xs' : 'text-brand-gray-600 hover:text-brand-charcoal'
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'balances' ? 'bg-brand-blue text-white shadow-sm' : 'text-brand-charcoal hover:bg-brand-gray-100'
             }`}
           >
             Balances by Model
           </button>
           <button
-            onClick={() => setActiveTab('counts')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              activeTab === 'counts' ? 'bg-white text-brand-blue shadow-xs' : 'text-brand-gray-600 hover:text-brand-charcoal'
+            onClick={() => setActiveTab('reconciliation')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              activeTab === 'reconciliation' ? 'bg-brand-olive text-white shadow-sm' : 'text-brand-charcoal hover:bg-brand-gray-100'
             }`}
           >
-            Physical Count Cycle
+            Cycle Count & Stock Balancing
           </button>
         </div>
       </div>
 
-      {activeTab === 'balances' ? (
+      {/* Tab 1: MULTI-BRANCH STOCK TRAIL (SEGREGATION) */}
+      {activeTab === 'branch_matrix' && (
+        <div className="space-y-6">
+          {/* Branch Overview Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {mockBranchStockSummaries.map((branch) => (
+              <div
+                key={branch.locationId}
+                className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm space-y-4 hover:border-brand-blue/40 transition-all"
+              >
+                <div className="flex items-center justify-between border-b border-brand-gray-100 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-brand-blue/10 text-brand-blue">
+                      {branch.locationCode.startsWith('WH') ? (
+                        <Warehouse className="w-5 h-5" />
+                      ) : (
+                        <Store className="w-5 h-5" />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm text-brand-blue-dark">{branch.locationName}</h3>
+                      <span className="font-mono text-[10px] text-brand-gray-400 font-bold">
+                        CODE: {branch.locationCode}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-xs font-black bg-brand-olive/15 text-brand-olive-dark">
+                    {branch.totalAvailableDevices} Units
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between text-brand-gray-600">
+                    <span>Available On Shelf:</span>
+                    <span className="font-bold text-emerald-700">{branch.totalAvailableDevices} units</span>
+                  </div>
+                  <div className="flex justify-between text-brand-gray-600">
+                    <span>Reserved / Holding:</span>
+                    <span className="font-bold text-amber-700">{branch.totalReservedDevices} units</span>
+                  </div>
+                  <div className="flex justify-between text-brand-gray-600">
+                    <span>In-Transit Allocation:</span>
+                    <span className="font-bold text-brand-blue">{branch.totalInTransitDevices} units</span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-brand-gray-100 font-bold">
+                    <span className="text-brand-charcoal">Branch Stock Valuation:</span>
+                    <span className="font-mono text-brand-blue-dark">₦{branch.totalStockValue.toLocaleString()}</span>
+                  </div>
+                </div>
+
+                {/* Granular Model Breakdown */}
+                <div className="pt-2 border-t border-brand-gray-100 space-y-1.5">
+                  <span className="text-[10px] font-bold text-brand-gray-400 uppercase tracking-wider">
+                    Model Quantities on Shelf
+                  </span>
+                  {branch.products.map((p: any) => (
+                    <div key={p.productId} className="flex items-center justify-between text-[11px] bg-brand-gray-50 p-2 rounded-lg">
+                      <span className="font-medium text-brand-charcoal truncate max-w-[180px]">{p.productName}</span>
+                      <span className="font-bold text-brand-blue-dark bg-white px-2 py-0.5 rounded border border-brand-gray-200">
+                        {p.quantityOnHand} units
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 2: BALANCES BY MODEL */}
+      {activeTab === 'balances' && (
         <div className="bg-white rounded-2xl border border-brand-gray-200 shadow-card overflow-hidden">
           <div className="p-4 border-b border-brand-gray-100 bg-brand-cream/30 flex items-center justify-between">
             <span className="text-xs font-extrabold font-heading text-brand-charcoal uppercase tracking-wider">
               {currentLocation?.name} Stock Matrix
             </span>
             <span className="text-xs font-bold text-brand-gray-500">
-              Total Units: {locationDevices.length}
+              Total Units: {countLocationDevices.length}
             </span>
           </div>
 
@@ -149,23 +255,38 @@ export default function InventoryPage() {
             </table>
           </div>
         </div>
-      ) : (
-        /* Physical Count Cycle View */
+      )}
+
+      {/* Tab 3: PHYSICAL COUNT CYCLE & STOCK BALANCING */}
+      {activeTab === 'reconciliation' && (
         <div className="space-y-6">
           <div className="bg-white p-6 rounded-2xl border border-brand-gray-200 shadow-card space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-extrabold font-heading text-brand-charcoal">
-                  Cycle Stock Audit — {currentLocation?.name}
+                  Cycle Stock Audit & Variance Reconciliation
                 </h2>
                 <p className="text-xs text-brand-gray-500 mt-0.5">
-                  Freeze inventory state and scan all physical devices to detect missing or misplaced IMEIs.
+                  Freeze inventory state, scan physical shelf IMEIs, and execute official stock balancing adjustments.
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-xs text-brand-gray-500 font-medium">
-                  Expected: <strong>{expectedImeis.length} units</strong>
-                </span>
+                <select
+                  value={countLocationId}
+                  onChange={(e) => {
+                    setCountLocationId(e.target.value);
+                    setCountedImeis([]);
+                    setIsCountCompleted(false);
+                    setIsBalanced(false);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-brand-gray-300 text-xs bg-white font-semibold"
+                >
+                  {mockLocations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   onClick={() => setIsCountCompleted(true)}
                   disabled={countedImeis.length === 0}
@@ -198,67 +319,162 @@ export default function InventoryPage() {
 
           {/* Variance Report Section */}
           {isCountCompleted && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 animate-in fade-in">
-              {/* Card 1: Counted */}
-              <div className="bg-white p-5 rounded-2xl border border-brand-gray-200 shadow-card">
-                <span className="text-xs font-bold text-brand-blue uppercase tracking-wider">
-                  Total Counted
-                </span>
-                <p className="text-2xl font-extrabold font-heading text-brand-charcoal mt-1">
-                  {countedImeis.length} Units
-                </p>
-                <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-brand-gray-600">
-                  {countedImeis.map((imei) => (
-                    <div key={imei} className="p-1 rounded bg-brand-gray-50">
-                      {imei}
-                    </div>
-                  ))}
+            <div className="space-y-6 animate-in fade-in">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {/* Card 1: Counted */}
+                <div className="bg-white p-5 rounded-2xl border border-brand-gray-200 shadow-card">
+                  <span className="text-xs font-bold text-brand-blue uppercase tracking-wider">
+                    Total Physical Counted
+                  </span>
+                  <p className="text-2xl font-extrabold font-heading text-brand-charcoal mt-1">
+                    {countedImeis.length} Units
+                  </p>
+                  <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-brand-gray-600">
+                    {countedImeis.map((imei) => (
+                      <div key={imei} className="p-1 rounded bg-brand-gray-50">
+                        {imei}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Card 2: Missing Units (Discrepancy) */}
+                <div className="bg-white p-5 rounded-2xl border border-red-200 shadow-card">
+                  <span className="text-xs font-bold text-red-600 uppercase tracking-wider">
+                    Missing from Shelves ({missingImeis.length})
+                  </span>
+                  <p className="text-2xl font-extrabold font-heading text-red-600 mt-1">
+                    -{missingImeis.length} Units
+                  </p>
+                  <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-red-700">
+                    {missingImeis.length === 0 ? (
+                      <p className="text-xs text-brand-gray-400 font-sans">Zero missing units ✓</p>
+                    ) : (
+                      missingImeis.map((imei) => (
+                        <div key={imei} className="p-1 rounded bg-red-50">
+                          {imei}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Card 3: Unexpected / Misplaced */}
+                <div className="bg-white p-5 rounded-2xl border border-amber-200 shadow-card">
+                  <span className="text-xs font-bold text-amber-600 uppercase tracking-wider">
+                    Unexpected / Foreign IMEIs ({unexpectedImeis.length})
+                  </span>
+                  <p className="text-2xl font-extrabold font-heading text-amber-600 mt-1">
+                    +{unexpectedImeis.length} Units
+                  </p>
+                  <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-amber-700">
+                    {unexpectedImeis.length === 0 ? (
+                      <p className="text-xs text-brand-gray-400 font-sans">No foreign units found ✓</p>
+                    ) : (
+                      unexpectedImeis.map((imei) => (
+                        <div key={imei} className="p-1 rounded bg-amber-50">
+                          {imei}
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Card 2: Missing Units (Discrepancy) */}
-              <div className="bg-white p-5 rounded-2xl border border-red-200 shadow-card">
-                <span className="text-xs font-bold text-red-600 uppercase tracking-wider">
-                  Missing from Shelves ({missingImeis.length})
-                </span>
-                <p className="text-2xl font-extrabold font-heading text-red-600 mt-1">
-                  -{missingImeis.length} Units
-                </p>
-                <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-red-700">
-                  {missingImeis.length === 0 ? (
-                    <p className="text-xs text-brand-gray-400 font-sans">Zero missing units ✓</p>
-                  ) : (
-                    missingImeis.map((imei) => (
-                      <div key={imei} className="p-1 rounded bg-red-50">
-                        {imei}
-                      </div>
-                    ))
-                  )}
+              {/* Stock Balancing CTA */}
+              <div className="p-6 rounded-2xl bg-white border border-brand-gray-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-bold text-brand-blue-dark text-sm">
+                    Reconciliation Action & Ledger Balancing
+                  </h3>
+                  <p className="text-xs text-brand-gray-500">
+                    {isBalanced
+                      ? '✓ Stock is fully balanced with authorized audit adjustment ledger entry.'
+                      : 'Sync system expected counts to physical verified counts with immutable audit justification.'}
+                  </p>
                 </div>
-              </div>
 
-              {/* Card 3: Unexpected / Misplaced */}
-              <div className="bg-white p-5 rounded-2xl border border-amber-200 shadow-card">
-                <span className="text-xs font-bold text-amber-600 uppercase tracking-wider">
-                  Unexpected / Foreign IMEIs ({unexpectedImeis.length})
-                </span>
-                <p className="text-2xl font-extrabold font-heading text-amber-600 mt-1">
-                  +{unexpectedImeis.length} Units
-                </p>
-                <div className="mt-3 max-h-36 overflow-y-auto space-y-1 text-[11px] font-mono text-amber-700">
-                  {unexpectedImeis.length === 0 ? (
-                    <p className="text-xs text-brand-gray-400 font-sans">No foreign units found ✓</p>
-                  ) : (
-                    unexpectedImeis.map((imei) => (
-                      <div key={imei} className="p-1 rounded bg-amber-50">
-                        {imei}
-                      </div>
-                    ))
-                  )}
-                </div>
+                {!isBalanced ? (
+                  <button
+                    onClick={() => setShowBalancingModal(true)}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-md flex items-center gap-2"
+                  >
+                    <Scale className="w-4 h-4" />
+                    <span>Balance Stock on System</span>
+                  </button>
+                ) : (
+                  <span className="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Stock Balanced & Synced
+                  </span>
+                )}
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Stock Balancing Modal */}
+      {showBalancingModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-brand-gray-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-brand-gray-200 pb-3">
+              <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
+                <Scale className="w-5 h-5" />
+                <span>Confirm Stock Balancing Adjustment</span>
+              </div>
+              <button onClick={() => setShowBalancingModal(false)} className="text-brand-gray-400 font-bold">✕</button>
+            </div>
+
+            <form onSubmit={handleCommitStockBalancing} className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-brand-gray-50 border border-brand-gray-200 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-brand-gray-500">System Count:</span>
+                  <span className="font-bold text-brand-charcoal">{expectedImeis.length} units</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-brand-gray-500">Physical Counted:</span>
+                  <span className="font-bold text-emerald-700">{countedImeis.length} units</span>
+                </div>
+                <div className="flex justify-between pt-1 border-t border-brand-gray-200 font-bold">
+                  <span className="text-brand-charcoal">Net Variance:</span>
+                  <span className="text-red-600">
+                    {countedImeis.length - expectedImeis.length} units
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-brand-charcoal mb-1">
+                  Mandatory Stock Balancing Reason *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="e.g. Approved monthly physical cycle count audit. Discrepancies logged to shrinkage investigation."
+                  value={adjustmentReason}
+                  onChange={(e) => setAdjustmentReason(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-brand-gray-300"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBalancingModal(false)}
+                  className="px-4 py-2 rounded-xl text-brand-gray-600 hover:bg-brand-gray-100 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shadow-md"
+                >
+                  Confirm & Balance Stock
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

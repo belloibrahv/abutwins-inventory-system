@@ -159,3 +159,105 @@ export const OfflineSyncBatchSchema = z.object({
     sequenceNumber: z.number(),
   })),
 });
+
+export const SwapDealSchema = z.object({
+  customerId: z.string().min(1, 'Customer is required'),
+  customerName: z.string().min(1, 'Customer name is required'),
+  customerPhone: z.string().min(1, 'Customer phone is required'),
+  locationId: z.string().min(1, 'Location is required'),
+  
+  // Incoming Trade-In
+  tradeInBrand: z.string().min(1, 'Trade-in phone brand is required'),
+  tradeInModel: z.string().min(1, 'Trade-in phone model is required'),
+  tradeInImei1: ImeiSchema,
+  tradeInImei2: OptionalImeiSchema,
+  tradeInCondition: z.enum([
+    'NEW',
+    'OPEN_BOX',
+    'USED_EXCELLENT',
+    'USED_GOOD',
+    'USED_FAIR',
+    'REFURBISHED',
+    'DAMAGED',
+    'DEFECTIVE',
+    'SCRAP',
+  ]),
+  tradeInValuation: z.number().nonnegative('Trade-in valuation cannot be negative'),
+  
+  // Outgoing Store Phone
+  outgoingDeviceId: z.string().min(1, 'Target device is required'),
+  outgoingDevicePrice: z.number().positive('Selling price must be greater than zero'),
+  costPrice: z.number().nonnegative().default(0),
+  
+  // Overrides & Authorization
+  isPriceOverridden: z.boolean().default(false),
+  managerOverridePasscode: z.string().optional(),
+  
+  processingFee: z.number().nonnegative().default(0),
+  amountPaid: z.number().nonnegative().default(0),
+  paymentMethod: z.enum(['CASH', 'TRANSFER', 'CARD', 'SPLIT', 'CREDIT']).default('TRANSFER'),
+  notes: z.string().optional(),
+}).refine(data => {
+  // Price Floor Protection: If selling price is lower than cost price, manager override must be provided
+  if (data.outgoingDevicePrice < data.costPrice && !data.isPriceOverridden) {
+    return false;
+  }
+  return true;
+}, {
+  message: 'Selling price cannot be lower than cost price without manager override',
+  path: ['outgoingDevicePrice'],
+});
+
+export const CreateExpenseSchema = z.object({
+  locationId: z.string().min(1, 'Location is required'),
+  category: z.enum([
+    'RENT',
+    'POWER_AND_FUEL',
+    'LOGISTICS_AND_SHIPPING',
+    'SALARIES_AND_ALLOWANCES',
+    'WORKSHOP_TOOLS_AND_PARTS',
+    'MARKETING_AND_ADS',
+    'SECURITY',
+    'OFFICE_SUPPLIES',
+    'TAXES_AND_LEVIES',
+    'MISCELLANEOUS',
+  ]),
+  title: z.string().min(3, 'Expense title is required'),
+  description: z.string().optional(),
+  amount: z.number().positive('Expense amount must be greater than zero'),
+  paymentMethod: z.enum(['CASH', 'BANK_TRANSFER', 'PETTY_CASH', 'CARD']).default('BANK_TRANSFER'),
+  beneficiaryName: z.string().min(2, 'Beneficiary / Vendor name is required'),
+  receiptNumber: z.string().optional(),
+  effectiveDate: z.string().optional(), // Date of expense if back-logged
+  reasonForBackdating: z.string().optional(),
+});
+
+export const PurchaseReturnSchema = z.object({
+  supplierId: z.string().min(1, 'Supplier is required'),
+  locationId: z.string().min(1, 'Location is required'),
+  purchaseOrderId: z.string().optional(),
+  items: z.array(z.object({
+    deviceId: z.string().min(1),
+    productId: z.string().min(1),
+    imei1: z.string().min(14),
+    unitCost: z.number().nonnegative(),
+    returnReason: z.enum([
+      'DEFECTIVE_ON_ARRIVAL',
+      'WRONG_SPEC',
+      'DAMAGED_IN_TRANSIT',
+      'SUPPLIER_RECALL',
+      'EXCESS_STOCK',
+    ]),
+    notes: z.string().optional(),
+  })).min(1, 'At least one item must be returned'),
+  resolutionType: z.enum(['REFUND', 'CREDIT_NOTE', 'REPLACEMENT']).default('CREDIT_NOTE'),
+  notes: z.string().optional(),
+});
+
+export const StockReconciliationSchema = z.object({
+  locationId: z.string().min(1, 'Location is required'),
+  scannedImeis: z.array(z.string().min(14)).min(0),
+  adjustmentReason: z.string().min(5, 'A valid reason is required for physical inventory reconciliation'),
+  notes: z.string().optional(),
+});
+

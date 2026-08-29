@@ -52,6 +52,13 @@ export type PermissionKey =
   | 'repairs.approve'
   | 'reports.view'
   | 'reports.export'
+  | 'reports.financial'
+  | 'expenses.view'
+  | 'expenses.create'
+  | 'expenses.approve'
+  | 'swaps.create'
+  | 'swaps.view'
+  | 'reconciliation.manage'
   | 'users.manage'
   | 'roles.manage'
   | 'audit.view'
@@ -695,11 +702,274 @@ export interface ApiCollectionResponse<T> {
   };
 }
 
-export interface ApiErrorResponse {
-  error: {
-    code: string;
-    message: string;
-    details?: any;
-    requestId: string;
-  };
+// ==========================================
+// 15. Swap Deals & Trade-In
+// ==========================================
+export type SwapStatus = 'COMPLETED' | 'PENDING_APPROVAL' | 'CANCELLED';
+
+export interface SwapTradeInItem {
+  brandName: string;
+  modelName: string;
+  imei1: string;
+  imei2?: string;
+  serialNumber?: string;
+  storage?: string;
+  color?: string;
+  condition: DeviceCondition;
+  valuationAmount: number;
+  batteryHealth?: number;
+  notes?: string;
+  createdDeviceId?: string;
 }
+
+export interface SwapOutgoingItem {
+  deviceId: string;
+  productId: string;
+  productName: string;
+  imei1: string;
+  sellingPrice: number;
+  costPrice: number;
+  isPriceOverridden?: boolean;
+}
+
+export interface SwapDeal {
+  id: string;
+  referenceNumber: string; // e.g. SWP-2026-000001
+  organizationId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  locationId: string;
+  locationName: string;
+  status: SwapStatus;
+  
+  // Trade-In (Incoming) Device
+  tradeIn: SwapTradeInItem;
+  
+  // Outgoing Store Device
+  outgoing: SwapOutgoingItem;
+  
+  // Financial Math
+  outgoingDevicePrice: number;
+  tradeInValuation: number;
+  processingFee: number;
+  topUpAmountDue: number; // outgoingDevicePrice - tradeInValuation + processingFee
+  amountPaid: number;
+  balanceDue: number;
+  
+  paymentMethod: 'CASH' | 'TRANSFER' | 'CARD' | 'SPLIT' | 'CREDIT';
+  handledByUserId: string;
+  handledByUserName: string;
+  approvedByUserId?: string;
+  
+  notes?: string;
+  createdAt: string;
+  effectiveDate?: string;
+}
+
+// ==========================================
+// 16. Financial Expenses & Ledger
+// ==========================================
+export type ExpenseCategory =
+  | 'RENT'
+  | 'POWER_AND_FUEL'
+  | 'LOGISTICS_AND_SHIPPING'
+  | 'SALARIES_AND_ALLOWANCES'
+  | 'WORKSHOP_TOOLS_AND_PARTS'
+  | 'MARKETING_AND_ADS'
+  | 'SECURITY'
+  | 'OFFICE_SUPPLIES'
+  | 'TAXES_AND_LEVIES'
+  | 'MISCELLANEOUS';
+
+export interface ExpenseRecord {
+  id: string;
+  voucherNumber: string; // e.g. EXP-2026-000001
+  organizationId: string;
+  locationId: string;
+  locationName: string;
+  category: ExpenseCategory;
+  title: string;
+  description?: string;
+  amount: number;
+  currency: string;
+  paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'PETTY_CASH' | 'CARD';
+  beneficiaryName: string;
+  receiptNumber?: string;
+  receiptUrl?: string;
+  recordedByUserId: string;
+  recordedByUserName: string;
+  approvedByUserId?: string;
+  approvedByUserName?: string;
+  status: 'APPROVED' | 'PENDING' | 'REJECTED';
+  createdAt: string;
+  effectiveDate: string;
+}
+
+// ==========================================
+// 17. Purchase Returns (Supplier RMA)
+// ==========================================
+export type PurchaseReturnStatus = 'DRAFT' | 'DISPATCHED' | 'ACCEPTED_BY_SUPPLIER' | 'REJECTED' | 'CREDIT_ISSUED' | 'REFUNDED';
+
+export interface PurchaseReturnItem {
+  deviceId: string;
+  productId: string;
+  productName: string;
+  imei1: string;
+  unitCost: number;
+  returnReason: 'DEFECTIVE_ON_ARRIVAL' | 'WRONG_SPEC' | 'DAMAGED_IN_TRANSIT' | 'SUPPLIER_RECALL' | 'EXCESS_STOCK';
+  notes?: string;
+}
+
+export interface PurchaseReturn {
+  id: string;
+  referenceNumber: string; // e.g. PR-2026-000001
+  organizationId: string;
+  supplierId: string;
+  supplierName: string;
+  purchaseOrderId?: string;
+  purchaseOrderRef?: string;
+  locationId: string;
+  locationName: string;
+  status: PurchaseReturnStatus;
+  items: PurchaseReturnItem[];
+  totalUnits: number;
+  totalCostAmount: number;
+  expectedCreditOrRefund: number;
+  resolutionType?: 'REFUND' | 'CREDIT_NOTE' | 'REPLACEMENT';
+  notes?: string;
+  dispatchedByUserId: string;
+  dispatchedByUserName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==========================================
+// 18. Customer & Supplier Due Pay (Debt Ledger)
+// ==========================================
+export interface CustomerDueBalance {
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  totalCreditSales: number;
+  totalPaid: number;
+  outstandingBalance: number;
+  lastPaymentDate?: string;
+  oldestUnpaidInvoiceDate?: string;
+  invoices: Array<{
+    salesOrderId: string;
+    salesOrderRef: string;
+    totalAmount: number;
+    amountPaid: number;
+    balanceDue: number;
+    createdAt: string;
+    dueDate?: string;
+  }>;
+}
+
+export interface SupplierDueBalance {
+  supplierId: string;
+  supplierName: string;
+  supplierPhone?: string;
+  totalPurchases: number;
+  totalPaid: number;
+  outstandingPayable: number;
+  pendingPOs: Array<{
+    purchaseOrderId: string;
+    purchaseOrderRef: string;
+    totalAmount: number;
+    amountPaid: number;
+    balanceDue: number;
+    createdAt: string;
+  }>;
+}
+
+// ==========================================
+// 19. All-Rounder Financial & Operations Report
+// ==========================================
+export type ReportPeriodType = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ALL_TIME' | 'CUSTOM';
+
+export interface FinancialSummaryReport {
+  periodType: ReportPeriodType;
+  startDate: string;
+  endDate: string;
+  currency: string;
+  
+  // Sales & Down Sales
+  grossSalesAmount: number;
+  grossSalesUnits: number;
+  returnsAndDownSalesAmount: number; // Deductions for returned devices
+  returnsUnits: number;
+  netSalesAmount: number; // Gross - Down Sales
+  
+  // Swaps
+  totalSwapDealsCount: number;
+  totalTradeInValuation: number;
+  totalSwapCashTopUps: number;
+  
+  // Purchases & Inward Stock
+  totalPurchasesAmount: number;
+  totalPurchasedUnits: number;
+  totalSupplierReturnsAmount: number;
+  totalSupplierReturnsUnits: number;
+  
+  // Expenses & Operating Margin
+  totalExpensesAmount: number;
+  expensesByCategory: Record<ExpenseCategory, number>;
+  
+  // Due Balances
+  totalCustomerDuePay: number; // Accounts Receivable
+  totalSupplierDuePay: number; // Accounts Payable
+  
+  // Profitability
+  estimatedCostOfGoodsSold: number;
+  estimatedGrossProfit: number; // Net Sales - COGS
+  estimatedNetProfit: number;   // Gross Profit - Expenses
+}
+
+// ==========================================
+// 20. Stock Balancing & Branch Segregation
+// ==========================================
+export interface BranchStockSummary {
+  locationId: string;
+  locationName: string;
+  locationCode: string;
+  totalAvailableDevices: number;
+  totalReservedDevices: number;
+  totalInTransitDevices: number;
+  totalStockValue: number;
+  products: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    quantityOnHand: number;
+    availableImeis: string[];
+  }>;
+}
+
+export interface StockReconciliationRecord {
+  id: string;
+  referenceNumber: string; // e.g. REC-2026-000001
+  organizationId: string;
+  locationId: string;
+  locationName: string;
+  reconciliationDate: string;
+  countedByUserId: string;
+  countedByUserName: string;
+  approvedByUserId?: string;
+  approvedByUserName?: string;
+  
+  totalExpectedUnits: number;
+  totalPhysicalCounted: number;
+  varianceUnits: number;
+  
+  matchedImeis: string[];
+  missingImeis: string[];    // System has, shelf doesn't
+  surplusImeis: string[];    // Shelf has, system doesn't
+  
+  adjustmentStatus: 'BALANCED' | 'PENDING_APPROVAL' | 'CANCELLED';
+  adjustmentReason?: string;
+  discrepancyValue: number;
+  createdAt: string;
+}
+

@@ -1,113 +1,184 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  LayoutDashboard,
-  Smartphone,
-  PackagePlus,
-  ArrowLeftRight,
-  ShoppingCart,
-  RotateCcw,
-  Wrench,
-  Boxes,
-  ShieldCheck,
-  RefreshCw,
-  SlidersHorizontal,
-} from 'lucide-react';
-import { useAppStore } from '@/lib/store';
 import { useOfflineSync } from '@/offline/useOfflineSync';
+
+interface NavItem {
+  label: string;
+  href: string;
+  icon: string; // Material Symbol name
+  badge?: string | number;
+  badgeVariant?: 'default' | 'alert' | 'success';
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
   const { pendingCount, conflictCount } = useOfflineSync();
+  const [collapsed, setCollapsed] = useState(false);
 
-  const navItems = [
-    { label: 'Dashboard', href: '/', icon: LayoutDashboard },
-    { label: 'Devices & IMEI', href: '/devices', icon: Smartphone },
-    { label: 'Stock Receiving', href: '/receiving', icon: PackagePlus },
-    { label: 'Transfers', href: '/transfers', icon: ArrowLeftRight },
-    { label: 'Sales & POS', href: '/sales', icon: ShoppingCart },
-    { label: 'Returns & RMA', href: '/returns', icon: RotateCcw },
-    { label: 'Repairs & QC', href: '/repairs', icon: Wrench },
-    { label: 'Inventory & Counts', href: '/inventory', icon: Boxes },
-    { label: 'Audit Trail', href: '/audit', icon: ShieldCheck },
+  const navGroups: NavGroup[] = [
     {
-      label: 'Offline & Sync',
-      href: '/sync',
-      icon: RefreshCw,
-      badge: conflictCount > 0 ? `${conflictCount} conflict` : pendingCount > 0 ? `${pendingCount}` : undefined,
-      badgeVariant: conflictCount > 0 ? 'conflict' : 'pending',
+      label: 'Command Center',
+      items: [
+        { label: 'Dashboard', href: '/', icon: 'space_dashboard' },
+      ],
+    },
+    {
+      label: 'Operations',
+      items: [
+        { label: 'Devices & IMEI', href: '/devices', icon: 'smartphone' },
+        { label: 'Stock Receiving', href: '/receiving', icon: 'move_to_inbox' },
+        { label: 'Transfers', href: '/transfers', icon: 'swap_horiz' },
+        { label: 'Inventory Counts', href: '/inventory', icon: 'inventory_2' },
+      ],
+    },
+    {
+      label: 'Commerce',
+      items: [
+        { label: 'Sales & POS', href: '/sales', icon: 'point_of_sale' },
+        { label: 'Swap Deals', href: '/swaps', icon: 'currency_exchange' },
+        { label: 'Returns & RMA', href: '/returns', icon: 'assignment_return' },
+        { label: 'Repairs & QC', href: '/repairs', icon: 'build' },
+        { label: 'Purchases', href: '/purchases', icon: 'shopping_cart' },
+      ],
+    },
+    {
+      label: 'Relationships',
+      items: [
+        { label: 'Customers', href: '/customers', icon: 'people' },
+        { label: 'Suppliers', href: '/suppliers', icon: 'local_shipping' },
+      ],
+    },
+    {
+      label: 'Finance',
+      items: [
+        { label: 'Expenses & Ledger', href: '/expenses', icon: 'account_balance_wallet' },
+        { label: 'Financial Reports', href: '/reports', icon: 'bar_chart' },
+      ],
+    },
+    {
+      label: 'Management',
+      items: [
+        { label: 'Branches', href: '/branches', icon: 'store' },
+        { label: 'Approvals', href: '/approvals', icon: 'approval', badge: 3, badgeVariant: 'alert' },
+        { label: 'Audit Trail', href: '/audit', icon: 'security' },
+      ],
+    },
+    {
+      label: 'System',
+      items: [
+        {
+          label: 'Offline & Sync',
+          href: '/sync',
+          icon: 'sync',
+          badge: conflictCount > 0 ? `${conflictCount} conflict` : pendingCount > 0 ? pendingCount : undefined,
+          badgeVariant: conflictCount > 0 ? 'alert' : 'default',
+        },
+        { label: 'Settings', href: '/settings', icon: 'settings' },
+      ],
     },
   ];
 
   return (
-    <aside className="w-64 bg-white border-r border-brand-gray-200 flex flex-col shrink-0 min-h-screen">
-      {/* Brand Subheader */}
-      <div className="px-6 py-4 border-b border-brand-gray-100 bg-brand-cream/40 flex items-center justify-between">
-        <div>
-          <span className="text-[11px] font-extrabold uppercase tracking-widest text-brand-blue-dark">
-            Operations Core
-          </span>
-          <p className="text-xs text-brand-gray-500 font-medium">Lagos Central Node</p>
+    <aside
+      className={`${collapsed ? 'w-16' : 'w-[260px]'} bg-white border-r border-brand-gray-200 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden`}
+      style={{ boxShadow: 'var(--md-elevation-1)' }}
+    >
+      {/* Brand Header */}
+      <div className="px-4 py-4 border-b border-brand-gray-100 bg-gradient-to-r from-brand-blue-dark to-brand-blue flex items-center gap-3 min-h-[64px]">
+        <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+          <span className="material-symbols-rounded text-white text-lg" style={{ fontVariationSettings: "'FILL' 1" }}>inventory_2</span>
         </div>
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-olive text-white tracking-wide">
-          v1.0
-        </span>
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="text-[11px] font-black uppercase tracking-widest text-blue-200 leading-none">Abu Twins</p>
+            <p className="text-sm font-bold text-white truncate leading-tight">ATEOP Platform</p>
+          </div>
+        )}
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className="ml-auto p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-all shrink-0"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <span className="material-symbols-rounded text-sm">{collapsed ? 'menu' : 'menu_open'}</span>
+        </button>
       </div>
 
-      {/* Nav List */}
-      <nav className="p-3 space-y-1 flex-1">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = pathname === item.href;
+      {/* Scrollable Nav */}
+      <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
+        {navGroups.map((group) => (
+          <div key={group.label}>
+            {!collapsed && (
+              <p className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-brand-gray-400 mt-2 first:mt-0">
+                {group.label}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} px-3 py-2.5 rounded-xl text-sm font-medium transition-all group relative ${
+                      isActive
+                        ? 'bg-brand-blue text-white shadow-sm'
+                        : 'text-brand-gray-600 hover:bg-brand-blue/8 hover:text-brand-blue'
+                    }`}
+                  >
+                    <div className={`flex items-center ${collapsed ? '' : 'gap-3'}`}>
+                      <span
+                        className={`material-symbols-rounded text-[20px] shrink-0 transition-transform group-hover:scale-105 ${
+                          isActive ? 'text-white' : 'text-brand-gray-400 group-hover:text-brand-blue'
+                        }`}
+                        style={{ fontVariationSettings: isActive ? "'FILL' 1" : "'FILL' 0" }}
+                      >
+                        {item.icon}
+                      </span>
+                      {!collapsed && <span>{item.label}</span>}
+                    </div>
 
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all group ${
-                isActive
-                  ? 'bg-brand-blue text-white shadow-sm'
-                  : 'text-brand-charcoal hover:bg-brand-gray-100 hover:text-brand-blue'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Icon
-                  className={`w-4 h-4 transition-transform group-hover:scale-110 ${
-                    isActive ? 'text-brand-cream' : 'text-brand-gray-500 group-hover:text-brand-blue'
-                  }`}
-                />
-                <span>{item.label}</span>
-              </div>
-
-              {item.badge && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    item.badgeVariant === 'conflict'
-                      ? 'bg-red-500 text-white animate-pulse'
-                      : 'bg-brand-olive text-white'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </Link>
-          );
-        })}
+                    {!collapsed && item.badge !== undefined && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                          item.badgeVariant === 'alert'
+                            ? 'bg-red-500 text-white animate-pulse'
+                            : item.badgeVariant === 'success'
+                            ? 'bg-brand-olive text-white'
+                            : 'bg-brand-gray-200 text-brand-gray-600'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      {/* Warehouse Status Card */}
-      <div className="p-4 m-3 rounded-xl bg-brand-blue/5 border border-brand-blue/10">
-        <div className="flex items-center gap-2 mb-1.5">
-          <div className="w-2 h-2 rounded-full bg-brand-olive animate-pulse" />
-          <span className="text-xs font-bold text-brand-blue-dark">Authoritative Node</span>
+      {/* Footer status */}
+      {!collapsed && (
+        <div className="p-3 m-2 rounded-xl bg-brand-blue/5 border border-brand-blue/10">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="w-2 h-2 rounded-full bg-brand-olive animate-pulse-dot" />
+            <span className="text-[11px] font-bold text-brand-blue-dark">System Online</span>
+          </div>
+          <p className="text-[10px] text-brand-gray-500 leading-tight">
+            Every transaction is serialized and immutably logged.
+          </p>
         </div>
-        <p className="text-[11px] text-brand-gray-600 leading-tight">
-          Every physical movement requires digital serialization.
-        </p>
-      </div>
+      )}
     </aside>
   );
 };

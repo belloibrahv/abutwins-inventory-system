@@ -55,22 +55,49 @@ export function useOfflineSync() {
 
     try {
       const pending = await getPendingOperations();
-      for (const op of pending) {
-        // Simulated network delay & server validation
-        await new Promise((res) => setTimeout(res, 600));
+      if (pending.length === 0) {
+        setIsSyncing(false);
+        return;
+      }
 
-        // Test conflict condition simulation: if payload has conflict test flag
-        if ((op.payload as any)?.simulateConflict) {
-          await markOperationConflict(
-            op.operationId,
-            'DEVICE_ALREADY_SOLD',
-            { imei1: (op.payload as any).imei1, serverStatus: 'SOLD', soldAt: '2026-08-25T14:10:00Z' },
-            op.payload
-          );
-        } else {
-          await markOperationSynced(op.operationId);
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+      const response = await fetch(`${apiUrl}/sync/batch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          clientDeviceId: 'BROWSER-CLIENT-01',
+          organizationId: 'org-abutwins-01',
+          operations: pending,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Sync server responded with status: ${response.status}`);
+      }
+
+      const syncResult = await response.json();
+      
+      // Process result list mapping
+      // Standard NestJS response wrapper structure from TransformInterceptor
+      const resultData = syncResult?.data || syncResult;
+      
+      if (resultData?.results) {
+        for (const res of resultData.results) {
+          if (res.status === 'SYNCED') {
+            await markOperationSynced(res.operationId);
+          } else if (res.status === 'CONFLICT') {
+            await markOperationConflict(
+              res.operationId,
+              res.conflict?.conflictType || 'DEVICE_ALREADY_SOLD',
+              res.conflict?.serverState || {},
+              res.conflict?.clientPayload || {}
+            );
+          }
         }
       }
+
       setLastSyncTime(new Date().toLocaleTimeString());
     } catch (err) {
       console.error('Sync failed:', err);
@@ -78,6 +105,7 @@ export function useOfflineSync() {
       setIsSyncing(false);
     }
   }, [isSyncing]);
+
 
   const toggleSimulatedOffline = () => {
     setIsOnline((prev) => !prev);
