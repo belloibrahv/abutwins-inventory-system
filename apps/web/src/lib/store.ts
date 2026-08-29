@@ -42,7 +42,7 @@ import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import { businessDateLagos, tillExpected } from './accounting';
 import { belowCostError, expenseNeedsApproval, refundNeedsApproval } from './policy';
 import type { OpsBackupPayload } from './backupSchema';
-import { readAuditContext, stampNewestAudit, unsellableDeviceError } from './durability';
+import { readAuditContext, stampNewestAudit, unsellableDeviceError, capOpsSlice, transferableDeviceError, saleLocationError } from './durability';
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   orgName: 'Abu Twins Softskills Investment Ltd',
@@ -147,7 +147,7 @@ interface AppState {
     toLocationId: string;
     deviceIds: string[];
     notes?: string;
-  }) => Transfer;
+  }) => { transfer?: Transfer; error?: string };
 
   receiveTransfer: (transferId: string, scannedImeis: string[]) => void;
 
@@ -288,7 +288,11 @@ interface AppState {
     recordedByUserName?: string;
   }) => ExpenseRecord;
 
-  respondToApproval: (id: string, status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED'>, notes: string) => void;
+  respondToApproval: (
+    id: string,
+    status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED'>,
+    notes: string
+  ) => { error?: string };
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   updateWhatsappConfig: (patch: Partial<WhatsAppConfig>) => void;
@@ -313,10 +317,12 @@ export const useAppStore = create<AppState>()(
           if (!allowed) return;
         }
         const apply = (next: unknown) => {
-          if (!next || typeof next !== 'object' || !('auditEvents' in next)) return next;
-          const obj = next as { auditEvents?: AuditEvent[] };
-          if (!Array.isArray(obj.auditEvents)) return next;
-          return { ...obj, auditEvents: stampNewestAudit(obj.auditEvents, readAuditContext()) };
+          if (!next || typeof next !== 'object') return next;
+          const obj = { ...(next as Record<string, unknown>) };
+          if (Array.isArray(obj.auditEvents)) {
+            obj.auditEvents = stampNewestAudit(obj.auditEvents as AuditEvent[], readAuditContext());
+          }
+          return capOpsSlice(obj);
         };
         if (typeof partial === 'function') {
           return rawSet(((state: AppState) => apply((partial as (s: AppState) => Partial<AppState>)(state))) as never, replace as never);
@@ -362,25 +368,27 @@ export const useAppStore = create<AppState>()(
     const state = get();
     writeBypass = true;
     try {
-      set({
-        currentLocationId: payload.currentLocationId || state.currentLocationId,
-        locations: payload.locations ?? state.locations,
-        products: payload.products ?? state.products,
-        devices: payload.devices,
-        transfers: payload.transfers ?? state.transfers,
-        salesOrders: payload.salesOrders ?? state.salesOrders,
-        returns: payload.returns ?? state.returns,
-        repairs: payload.repairs ?? state.repairs,
-        swaps: payload.swaps ?? state.swaps,
-        expenses: payload.expenses ?? state.expenses,
-        customers: payload.customers ?? state.customers,
-        suppliers: payload.suppliers ?? state.suppliers,
-        purchaseOrders: payload.purchaseOrders ?? state.purchaseOrders,
-        purchaseReturns: payload.purchaseReturns ?? state.purchaseReturns,
-        cashMovements: payload.cashMovements ?? state.cashMovements,
-        dayCloses: payload.dayCloses ?? state.dayCloses,
-        settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(payload.settings || {}) },
-      });
+      set(
+        capOpsSlice({
+          currentLocationId: payload.currentLocationId || state.currentLocationId,
+          locations: payload.locations ?? state.locations,
+          products: payload.products ?? state.products,
+          devices: payload.devices,
+          transfers: payload.transfers ?? state.transfers,
+          salesOrders: payload.salesOrders ?? state.salesOrders,
+          returns: payload.returns ?? state.returns,
+          repairs: payload.repairs ?? state.repairs,
+          swaps: payload.swaps ?? state.swaps,
+          expenses: payload.expenses ?? state.expenses,
+          customers: payload.customers ?? state.customers,
+          suppliers: payload.suppliers ?? state.suppliers,
+          purchaseOrders: payload.purchaseOrders ?? state.purchaseOrders,
+          purchaseReturns: payload.purchaseReturns ?? state.purchaseReturns,
+          cashMovements: payload.cashMovements ?? state.cashMovements,
+          dayCloses: payload.dayCloses ?? state.dayCloses,
+          settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(payload.settings || {}) },
+        })
+      );
     } finally {
       writeBypass = false;
     }
@@ -488,6 +496,16 @@ export const useAppStore = create<AppState>()(
     const state = get();
     const fromLoc = state.locations.find((l) => l.id === fromLocationId);
     const toLoc = state.locations.find((l) => l.id === toLocationId);
+    if (!fromLoc || !toLoc) return { error: 'Origin or destination hub was not found.' };
+    if (fromLocationId === toLocationId) return { error: 'Source and destination cannot be the same hub.' };
+    const blocked = deviceIds
+      .map((id) => {
+        const device = state.devices.find((d) => d.id === id);
+        const error = transferableDeviceError(device, fromLocationId);
+        return error ? `${error} (${device?.imei1 || id})` : null;
+      })
+      .find(Boolean);
+    if (blocked) return { error: blocked };
     const selectedDevices = state.devices.filter((d) => deviceIds.includes(d.id));
 
     const transferNum = `TRF-2026-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -555,7 +573,7 @@ export const useAppStore = create<AppState>()(
       notifications: [notify, ...state.notifications],
     });
 
-    return newTransfer;
+    return { transfer: newTransfer };
   },
 
   receiveTransfer: (transferId, scannedImeis) => {
@@ -653,6 +671,14 @@ export const useAppStore = create<AppState>()(
       })
       .find(Boolean);
     if (unsellable) return { error: unsellable };
+    const wrongBranch = items
+      .map((item) => {
+        const device = state.devices.find((d) => d.id === item.deviceId);
+        const error = saleLocationError(device?.currentLocationId, locationId);
+        return error ? `${error} (${device?.imei1 || item.deviceId})` : null;
+      })
+      .find(Boolean);
+    if (wrongBranch) return { error: wrongBranch };
     const matchedCustomer = state.customers.find((c) => phonesMatch(c.phone, customerPhone));
     const resolvedCustomerId = matchedCustomer?.id || customerId;
 
@@ -1668,6 +1694,23 @@ export const useAppStore = create<AppState>()(
   },
 
   respondToApproval: (id, status, notes) => {
+    if (status === 'APPROVED') {
+      const snapshot = get();
+      const pending = snapshot.approvals.find((a) => a.id === id);
+      if (pending?.type === 'TRANSFER' && pending.entityId) {
+        const transfer = snapshot.transfers.find((t) => t.id === pending.entityId);
+        const blocked = transfer?.deviceIds
+          .map((deviceId) => {
+            const device = snapshot.devices.find((d) => d.id === deviceId);
+            const error = transferableDeviceError(device, transfer.fromLocationId);
+            return error ? `${error} (${device?.imei1 || deviceId})` : null;
+          })
+          .find(Boolean);
+        if (blocked) {
+          return { error: blocked };
+        }
+      }
+    }
     writeBypass = true;
     try {
     set((state) => {
@@ -1833,6 +1876,7 @@ export const useAppStore = create<AppState>()(
     } finally {
       writeBypass = false;
     }
+    return {};
   },
 
   createPurchaseReturn: ({
@@ -2027,15 +2071,15 @@ export const useAppStore = create<AppState>()(
       name: 'ateop-ops-v1',
       storage: createJSONStorage(() => dexieStateStorage),
       skipHydration: true,
-      version: 2,
+      version: 3,
       migrate: (persisted) => {
         const saved = (persisted || {}) as Record<string, unknown>;
-        return {
+        return capOpsSlice({
           ...saved,
           devices: Array.isArray(saved.devices) ? saved.devices : [],
           salesOrders: Array.isArray(saved.salesOrders) ? saved.salesOrders : [],
           dayCloses: Array.isArray(saved.dayCloses) ? saved.dayCloses : [],
-        };
+        });
       },
       partialize: (state) => ({
         currentLocationId: state.currentLocationId,
@@ -2065,12 +2109,12 @@ export const useAppStore = create<AppState>()(
       }),
       merge: (persisted, current) => {
         const saved = (persisted || {}) as Partial<AppState>;
-        return {
+        return capOpsSlice({
           ...current,
           ...saved,
           dayCloses: saved.dayCloses || current.dayCloses || [],
           settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(saved.settings || {}) },
-        };
+        }) as AppState;
       },
     }
   )

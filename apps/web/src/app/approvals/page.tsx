@@ -35,7 +35,11 @@ export default function ApprovalsPage() {
       setError('Response notes are required.');
       return;
     }
-    respondToApproval(selected.id, intended, responseNotes.trim());
+    const result = respondToApproval(selected.id, intended, responseNotes.trim());
+    if (result?.error) {
+      setError(result.error);
+      return;
+    }
     setSelected(null);
     setResponseNotes('');
     setError('');

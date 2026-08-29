@@ -13,7 +13,15 @@ import { parseOpsBackup } from '../apps/web/src/lib/backupSchema.ts';
 import { conflictResolutionPatch } from '../apps/web/src/lib/syncResolve.ts';
 import { inspectLedger } from '../apps/web/src/lib/ledgerIntegrity.ts';
 import { isPersistedOpsEnvelope } from '../apps/web/src/lib/persistEnvelope.ts';
-import { idsToPrune, stampNewestAudit, unsellableDeviceError } from '../apps/web/src/lib/durability.ts';
+import {
+  capList,
+  idsToPrune,
+  saleLocationError,
+  stampNewestAudit,
+  syncedIdsToDrop,
+  transferableDeviceError,
+  unsellableDeviceError,
+} from '../apps/web/src/lib/durability.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -237,6 +245,41 @@ if (prune.length !== 2 || prune[0] !== 'b0' || prune[1] !== 'b1') {
 }
 console.log('✓ Test 12: Double-sell guard, audit stamp, and snapshot rotation.');
 
+if (capList([1, 2, 3, 4], 2).join() !== '1,2') throw new Error('Test 13.1 Failed: capList must keep newest-first head');
+if (capList([1, 2], 5).length !== 2) throw new Error('Test 13.2 Failed: capList must leave short lists intact');
+if (!transferableDeviceError(undefined, 'loc-a')) throw new Error('Test 13.3 Failed: missing device');
+if (!transferableDeviceError({ status: 'AVAILABLE', currentLocationId: 'loc-b' }, 'loc-a')) {
+  throw new Error('Test 13.4 Failed: origin mismatch must block transfer');
+}
+if (!transferableDeviceError({ status: 'SOLD', currentLocationId: 'loc-a' }, 'loc-a')) {
+  throw new Error('Test 13.5 Failed: sold device must not transfer');
+}
+if (transferableDeviceError({ status: 'AVAILABLE', currentLocationId: 'loc-a' }, 'loc-a')) {
+  throw new Error('Test 13.6 Failed: available origin stock must transfer');
+}
+if (saleLocationError(undefined, 'loc-a')) {
+  /* ok */
+} else throw new Error('Test 13.7 Failed: missing device location');
+if (!saleLocationError('loc-a', 'loc-b')) throw new Error('Test 13.8 Failed: wrong branch must block sale');
+if (saleLocationError('loc-a', 'loc-a')) throw new Error('Test 13.9 Failed: matching hub must sell');
+const drop = syncedIdsToDrop(
+  [
+    { operationId: 'old-1', syncStatus: 'SYNCED', createdAtClient: '2026-01-01T00:00:00Z' },
+    { operationId: 'old-2', syncStatus: 'SYNCED', createdAtClient: '2026-01-02T00:00:00Z' },
+    { operationId: 'keep-1', syncStatus: 'SYNCED', createdAtClient: '2026-01-03T00:00:00Z' },
+    { operationId: 'pending', syncStatus: 'PENDING', createdAtClient: '2026-01-01T00:00:00Z' },
+    { operationId: 'conflict', syncStatus: 'CONFLICT', createdAtClient: '2026-01-01T00:00:00Z' },
+  ],
+  1
+);
+if (drop.length !== 2 || drop[0] !== 'old-1' || drop[1] !== 'old-2') {
+  throw new Error('Test 13.10 Failed: prune oldest synced ops only');
+}
+if (drop.includes('pending') || drop.includes('conflict')) {
+  throw new Error('Test 13.11 Failed: pending and conflict rows must stay');
+}
+console.log('✓ Test 13: Ledger retention, transfer/sale location guards, synced-queue prune.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 12 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 13 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

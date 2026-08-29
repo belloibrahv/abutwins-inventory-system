@@ -26,6 +26,7 @@ export default function TransfersPage() {
   );
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const [transferNotes, setTransferNotes] = useState('');
+  const [formError, setFormError] = useState('');
 
   // Destination Receive Modal State
   const [receivingTransfer, setReceivingTransfer] = useState<Transfer | null>(null);
@@ -41,16 +42,21 @@ export default function TransfersPage() {
     e.preventDefault();
     if (selectedDeviceIds.length === 0 || fromLocationId === toLocationId) return;
 
-    createTransfer({
+    const result = createTransfer({
       fromLocationId,
       toLocationId,
       deviceIds: selectedDeviceIds,
       notes: transferNotes,
     });
+    if (result.error || !result.transfer) {
+      setFormError(result.error || 'Transfer could not be created.');
+      return;
+    }
 
     setIsCreating(false);
     setSelectedDeviceIds([]);
     setTransferNotes('');
+    setFormError('');
   };
 
   const handleToggleDeviceSelect = (id: string) => {
@@ -89,7 +95,10 @@ export default function TransfersPage() {
           </p>
         </div>
         <button
-          onClick={() => setIsCreating(true)}
+          onClick={() => {
+            setIsCreating(true);
+            setFormError('');
+          }}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blue-hover text-white text-xs font-bold transition-all shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -279,6 +288,12 @@ export default function TransfersPage() {
                   )}
                 </div>
               </div>
+
+              {formError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium">
+                  {formError}
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-brand-charcoal mb-1.5">

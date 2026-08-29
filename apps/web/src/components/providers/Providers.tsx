@@ -8,6 +8,7 @@ import { subscribeOpsChanges, broadcastOpsChange } from '@/lib/persist';
 import { inspectLedger } from '@/lib/ledgerIntegrity';
 import { makeNotification } from '@/lib/ops';
 import { localSnapshotDue, snapshotLocalBackup } from '@/lib/backup';
+import { pruneSyncedOps } from '@/offline/sync-engine';
 
 function SessionLocationSync() {
   const { data: session } = useSession();
@@ -101,6 +102,7 @@ function PersistGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!ready) return;
+    void pruneSyncedOps();
     if (localSnapshotDue()) void snapshotLocalBackup();
     const timer = window.setInterval(() => {
       if (localSnapshotDue()) void snapshotLocalBackup();

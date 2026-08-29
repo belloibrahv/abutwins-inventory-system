@@ -1,6 +1,7 @@
 import { offlineDb } from './db';
 import type { OfflineOperation, OfflineOperationType, SyncStatus, Device, StockMovement } from '@abutwins/types';
 import { conflictResolutionPatch, type ConflictResolution } from '@/lib/syncResolve';
+import { RETAIN_SYNCED_OPS, syncedIdsToDrop } from '@/lib/durability';
 
 // Sequence counter
 let localSequence = 0;
@@ -61,6 +62,15 @@ export async function markOperationSynced(operationId: string): Promise<void> {
   await offlineDb.offlineQueue.update(operationId, {
     syncStatus: 'SYNCED',
   });
+  await pruneSyncedOps();
+}
+
+export async function pruneSyncedOps(keep = RETAIN_SYNCED_OPS): Promise<number> {
+  const ops = await offlineDb.offlineQueue.toArray();
+  const drop = syncedIdsToDrop(ops, keep);
+  if (!drop.length) return 0;
+  await offlineDb.offlineQueue.bulkDelete(drop);
+  return drop.length;
 }
 
 export async function markOperationConflict(
