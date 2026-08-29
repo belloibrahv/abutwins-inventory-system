@@ -20,10 +20,10 @@ import {
   Scale,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
-import { mockBranchStockSummaries, mockLocations } from '@/lib/mockData';
+import { formatNaira } from '@/lib/format';
 
 export default function InventoryPage() {
-  const { products, devices, currentLocationId, locations } = useAppStore();
+  const { products, devices, currentLocationId, locations, submitStockCount, inventoryCounts } = useAppStore();
   const [activeTab, setActiveTab] = useState<'branch_matrix' | 'balances' | 'reconciliation'>('branch_matrix');
 
   // Multi-branch state
@@ -40,8 +40,38 @@ export default function InventoryPage() {
 
   const currentLocation = locations.find((l) => l.id === currentLocationId);
 
+  const liveBranchSummaries = locations
+    .filter((l) => !l.isVirtual)
+    .map((loc) => {
+      const locDevices = devices.filter((d) => d.currentLocationId === loc.id);
+      const available = locDevices.filter((d) => d.status === 'AVAILABLE' || d.status === 'AT_STORE');
+      const reserved = locDevices.filter((d) => d.status === 'RESERVED' || d.status === 'IN_TRANSIT');
+      const productMap = new Map<string, { productId: string; productName: string; sku: string; quantityOnHand: number }>();
+      locDevices.forEach((d) => {
+        const existing = productMap.get(d.productId);
+        if (existing) existing.quantityOnHand += 1;
+        else productMap.set(d.productId, { productId: d.productId, productName: d.productName, sku: d.productSku, quantityOnHand: 1 });
+      });
+      return {
+        locationId: loc.id,
+        locationName: loc.name,
+        locationCode: loc.code,
+        totalAvailableDevices: available.length,
+        totalReservedDevices: reserved.length,
+        totalInTransitDevices: locDevices.filter((d) => d.status === 'IN_TRANSIT').length,
+        totalStockValue: locDevices.reduce((sum, d) => sum + d.costPrice, 0),
+        products: Array.from(productMap.values()),
+      };
+    });
+
   // Filter devices in target count location
-  const countLocationDevices = devices.filter((d) => d.currentLocationId === countLocationId);
+  const countLocationDevices = devices.filter(
+    (d) =>
+      d.currentLocationId === countLocationId &&
+      d.status !== 'SOLD' &&
+      d.status !== 'WRITTEN_OFF' &&
+      d.status !== 'DISPOSED'
+  );
   const expectedImeis = countLocationDevices.map((d) => d.imei1);
 
   // Group by product
@@ -77,6 +107,11 @@ export default function InventoryPage() {
   const handleCommitStockBalancing = (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustmentReason) return;
+    submitStockCount({
+      locationId: countLocationId,
+      scannedImeis: countedImeis,
+      adjustmentReason,
+    });
     setIsBalanced(true);
     setShowBalancingModal(false);
   };
@@ -135,7 +170,7 @@ export default function InventoryPage() {
         <div className="space-y-6">
           {/* Branch Overview Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {mockBranchStockSummaries.map((branch) => (
+            {liveBranchSummaries.map((branch) => (
               <div
                 key={branch.locationId}
                 className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm space-y-4 hover:border-brand-blue/40 transition-all"
@@ -176,7 +211,7 @@ export default function InventoryPage() {
                   </div>
                   <div className="flex justify-between pt-2 border-t border-brand-gray-100 font-bold">
                     <span className="text-brand-charcoal">Branch Stock Valuation:</span>
-                    <span className="font-mono text-brand-blue-dark">₦{branch.totalStockValue.toLocaleString()}</span>
+                    <span className="font-mono text-brand-blue-dark">{formatNaira(branch.totalStockValue)}</span>
                   </div>
                 </div>
 
@@ -281,7 +316,7 @@ export default function InventoryPage() {
                   }}
                   className="px-3 py-2 rounded-xl border border-brand-gray-300 text-xs bg-white font-semibold"
                 >
-                  {mockLocations.map((loc) => (
+                  {locations.filter((l) => !l.isVirtual).map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.name}
                     </option>
@@ -316,6 +351,20 @@ export default function InventoryPage() {
               </button>
             </form>
           </div>
+
+          {inventoryCounts.length > 0 && (
+            <div className="bg-white p-4 rounded-2xl border border-brand-gray-200 space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-brand-gray-400">Submitted counts</p>
+              {inventoryCounts.slice(0, 5).map((c) => (
+                <div key={c.id} className="flex items-center justify-between text-xs gap-3">
+                  <span className="font-mono font-bold text-brand-blue">{c.referenceNumber}</span>
+                  <span className="text-brand-gray-500 truncate">
+                    {c.locationName} · variance {c.varianceUnits} · {c.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Variance Report Section */}
           {isCountCompleted && (
@@ -389,7 +438,7 @@ export default function InventoryPage() {
                   </h3>
                   <p className="text-xs text-brand-gray-500">
                     {isBalanced
-                      ? '✓ Stock is fully balanced with authorized audit adjustment ledger entry.'
+                      ? '✓ Variance submitted. Missing units write-off waits on auditor approval.'
                       : 'Sync system expected counts to physical verified counts with immutable audit justification.'}
                   </p>
                 </div>

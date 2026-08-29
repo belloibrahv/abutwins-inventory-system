@@ -16,7 +16,7 @@ import { useAppStore } from '@/lib/store';
 import type { RepairTicket } from '@abutwins/types';
 
 export default function RepairsPage() {
-  const { repairs, devices, createRepairTicket, completeRepairQC } = useAppStore();
+  const { repairs, devices, createRepairTicket, completeRepairQC, advanceRepairStatus, collectRepair } = useAppStore();
 
   const [isLoggingTicket, setIsLoggingTicket] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>(devices[0]?.id || '');
@@ -78,7 +78,9 @@ export default function RepairsPage() {
         {repairs.map((ticket) => {
           const isCompleted = ticket.status === 'COMPLETED_PASSED';
           const isFailed = ticket.status === 'COMPLETED_FAILED';
-          const isInProgress = ticket.status === 'IN_PROGRESS';
+          const isCollected = ticket.status === 'COLLECTED';
+          const canAdvance = ticket.status === 'LOGGED' || ticket.status === 'DIAGNOSING' || ticket.status === 'WAITING_FOR_PARTS';
+          const canQc = ticket.status === 'IN_PROGRESS' || ticket.status === 'QUALITY_CHECK';
 
           return (
             <div
@@ -92,7 +94,7 @@ export default function RepairsPage() {
                   </span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                      isCompleted
+                      isCompleted || isCollected
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : isFailed
                         ? 'bg-red-50 text-red-700 border-red-200'
@@ -137,13 +139,34 @@ export default function RepairsPage() {
               </div>
 
               {/* QC Action */}
-              {isInProgress && (
+              {canAdvance && (
+                <button
+                  onClick={() => advanceRepairStatus(ticket.id)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-brand-blue hover:bg-brand-blue-hover text-white text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-xs mb-2"
+                >
+                  <Cpu className="w-4 h-4" />
+                  <span>
+                    {ticket.status === 'LOGGED' ? 'Start Diagnosis' : ticket.status === 'DIAGNOSING' ? 'Begin Repair' : 'Resume Repair'}
+                  </span>
+                </button>
+              )}
+
+              {canQc && (
                 <button
                   onClick={() => setQcTicket(ticket)}
                   className="w-full py-2.5 px-3 rounded-xl bg-brand-olive hover:bg-brand-olive-hover text-white text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-xs"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>Execute QC Inspection</span>
+                </button>
+              )}
+
+              {isCompleted && (
+                <button
+                  onClick={() => collectRepair(ticket.id)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-brand-gray-100 hover:bg-brand-gray-200 text-brand-charcoal text-xs font-bold mt-2"
+                >
+                  Mark Collected
                 </button>
               )}
 

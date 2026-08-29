@@ -21,7 +21,7 @@ import { useSession } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
 import type { Device, SalesOrder } from '@abutwins/types';
 import { ReceiptModal, ReceiptData } from '@/components/common/ReceiptModal';
-import { formatNaira } from '@/lib/format';
+import { formatNaira, phonesMatch } from '@/lib/format';
 
 interface CartItem extends Device {
   customPrice?: number;
@@ -30,7 +30,7 @@ interface CartItem extends Device {
 
 export default function SalesPage() {
   const { data: session } = useSession();
-  const { devices, currentLocationId, locations, completeSale, salesOrders, returns } = useAppStore();
+  const { devices, currentLocationId, locations, completeSale, salesOrders, returns, customers, logPriceOverride } = useAppStore();
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -114,6 +114,16 @@ export default function SalesPage() {
 
   const handleAuthorizeOverride = () => {
     if (overridePasscode === '2026' || overridePasscode.length >= 4) {
+      const device = cartDevices.find((d) => d.id === overrideModalDeviceId);
+      if (device) {
+        logPriceOverride({
+          productName: device.productName,
+          imei: device.imei1,
+          salePrice: device.customPrice ?? device.sellingPrice,
+          costPrice: device.costPrice,
+          requestedByUserName: session?.user?.name || 'Cashier',
+        });
+      }
       setCartDevices((prev) =>
         prev.map((item) => {
           if (item.id === overrideModalDeviceId) {
@@ -150,8 +160,9 @@ export default function SalesPage() {
       return;
     }
 
-    const sale = completeSale({
-      customerId: `cust-${Date.now()}`,
+    const matched = customers.find((c) => phonesMatch(c.phone, customerPhone));
+    const result = completeSale({
+      customerId: matched?.id || `cust-${Date.now()}`,
       customerName,
       customerPhone,
       locationId: currentLocationId,
@@ -162,6 +173,13 @@ export default function SalesPage() {
         price: d.customPrice ?? d.sellingPrice,
       })),
     });
+
+    if (result.error || !result.sale) {
+      setErrorMessage(result.error || 'Sale could not be completed.');
+      return;
+    }
+
+    const sale = result.sale;
 
     const activeLoc = locations.find((l) => l.id === currentLocationId);
 
@@ -453,7 +471,7 @@ export default function SalesPage() {
               </label>
               <select
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as any)}
+                onChange={(e) => setPaymentMethod(e.target.value as 'CASH' | 'CARD' | 'TRANSFER' | 'CREDIT')}
                 className="w-full px-3.5 py-2.5 bg-brand-gray-50 rounded-xl border border-brand-gray-200 text-xs font-bold text-brand-charcoal focus:outline-none"
               >
                 <option value="TRANSFER">Bank Transfer (Direct)</option>
@@ -461,6 +479,11 @@ export default function SalesPage() {
                 <option value="CASH">Cash Payment</option>
                 <option value="CREDIT">Customer Credit / Due Payment</option>
               </select>
+              {paymentMethod === 'CREDIT' && (
+                <p className="text-[11px] text-brand-gray-500 mt-1">
+                  Credit is checked against the customer ledger. Matched by phone number.
+                </p>
+              )}
             </div>
 
             <div>

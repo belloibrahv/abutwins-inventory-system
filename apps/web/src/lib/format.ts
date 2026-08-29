@@ -12,6 +12,17 @@ export function formatNairaCompact(amount: number): string {
   return formatNaira(amount);
 }
 
+export function digitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+export function phonesMatch(a: string, b: string): boolean {
+  const da = digitsOnly(a);
+  const db = digitsOnly(b);
+  if (!da || !db) return false;
+  return da === db || da.endsWith(db) || db.endsWith(da);
+}
+
 export function timeAgo(iso: string): string {
   const delta = Date.now() - new Date(iso).getTime();
   const mins = Math.max(0, Math.round(delta / 60000));

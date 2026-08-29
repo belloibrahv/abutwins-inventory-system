@@ -106,6 +106,7 @@ export interface Location {
   address?: string;
   city: string;
   state: string;
+  managerName?: string;
   isVirtual: boolean;
   createdAt: string;
 }
@@ -519,6 +520,7 @@ export type RepairStatus =
   | 'QUALITY_CHECK'
   | 'COMPLETED_PASSED'
   | 'COMPLETED_FAILED'
+  | 'COLLECTED'
   | 'CANCELLED';
 
 export interface RepairTicket {

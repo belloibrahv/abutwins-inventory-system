@@ -21,8 +21,15 @@ import type {
   NotificationType,
   CashMovement,
   WhatsAppConfig,
+  PurchaseOrder,
+  PurchaseOrderStatus,
+  GoodsReceipt,
+  InventoryCount,
+  LocationType,
 } from '@abutwins/types';
 import { paymentToCashAccount } from './whatsapp';
+import { makeApproval, makeNotification, newId } from './ops';
+import { phonesMatch } from './format';
 import {
   mockDevices,
   mockProducts,
@@ -42,6 +49,9 @@ import {
   mockNotifications,
   mockCashMovements,
   mockWhatsAppConfig,
+  mockPurchaseOrders,
+  mockGoodsReceipts,
+  mockInventoryCounts,
 } from './mockData';
 
 interface AppState {
@@ -63,6 +73,9 @@ interface AppState {
   notifications: AppNotification[];
   cashMovements: CashMovement[];
   whatsapp: WhatsAppConfig;
+  purchaseOrders: PurchaseOrder[];
+  goodsReceipts: GoodsReceipt[];
+  inventoryCounts: InventoryCount[];
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -97,7 +110,7 @@ interface AppState {
     items: Array<{ productId: string; deviceId: string; price: number }>;
     paymentMethod: 'CASH' | 'CARD' | 'TRANSFER' | 'CREDIT';
     locationId: string;
-  }) => SalesOrder;
+  }) => { sale?: SalesOrder; error?: string };
 
   processReturn: (params: {
     salesOrderId: string;
@@ -124,6 +137,50 @@ interface AppState {
   }) => RepairTicket;
 
   completeRepairQC: (ticketId: string, passed: boolean, notes: string) => void;
+  advanceRepairStatus: (ticketId: string, diagnosisNotes?: string) => void;
+  collectRepair: (ticketId: string) => void;
+
+  addLocation: (params: {
+    name: string;
+    code: string;
+    type: LocationType;
+    city: string;
+    state?: string;
+    address?: string;
+    managerName?: string;
+  }) => Location;
+
+  createPurchaseOrder: (params: {
+    supplierId: string;
+    destinationLocationId: string;
+    productId: string;
+    quantity: number;
+    unitPrice: number;
+    notes?: string;
+  }) => { order?: PurchaseOrder; error?: string };
+
+  approvePurchaseOrder: (purchaseOrderId: string) => void;
+
+  receivePurchaseOrder: (params: {
+    purchaseOrderId: string;
+    productId: string;
+    imeis: string[];
+    condition: DeviceCondition;
+  }) => { success: boolean; addedCount: number; duplicates: string[]; error?: string };
+
+  submitStockCount: (params: {
+    locationId: string;
+    scannedImeis: string[];
+    adjustmentReason: string;
+  }) => InventoryCount;
+
+  logPriceOverride: (params: {
+    productName: string;
+    imei: string;
+    salePrice: number;
+    costPrice: number;
+    requestedByUserName: string;
+  }) => void;
 
   addCustomer: (params: { name: string; phone: string; email?: string; address?: string }) => Customer;
   recordCustomerPayment: (customerId: string, amount: number) => void;
@@ -187,6 +244,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   notifications: mockNotifications,
   cashMovements: mockCashMovements as CashMovement[],
   whatsapp: mockWhatsAppConfig,
+  purchaseOrders: mockPurchaseOrders,
+  goodsReceipts: mockGoodsReceipts,
+  inventoryCounts: mockInventoryCounts,
   isSearchOpen: false,
   searchQuery: '',
 
@@ -277,7 +337,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       fromLocationName: fromLoc?.name || 'Unknown',
       toLocationId,
       toLocationName: toLoc?.name || 'Unknown',
-      status: 'IN_TRANSIT',
+      status: 'DRAFT',
       deviceIds,
       devices: selectedDevices.map((d) => ({
         deviceId: d.id,
@@ -288,24 +348,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       totalExpectedUnits: selectedDevices.length,
       totalReceivedUnits: 0,
       hasDiscrepancy: false,
-      dispatchedByUserId: mockCurrentUser.id,
-      dispatchedByUserName: mockCurrentUser.name,
-      dispatchedAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
     };
 
-    // Update status of dispatched devices to IN_TRANSIT
-    const updatedDevices = state.devices.map((d) => {
-      if (deviceIds.includes(d.id)) {
-        return {
-          ...d,
-          status: 'IN_TRANSIT' as DeviceStatus,
-          currentLocationId: 'loc-transit',
-          currentLocationName: `In-Transit (${fromLoc?.code} → ${toLoc?.code})`,
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return d;
+    const approval = makeApproval({
+      type: 'TRANSFER',
+      subject: `Transfer ${transferNum}`,
+      description: `${selectedDevices.length} unit(s) ${fromLoc?.name} → ${toLoc?.name}`,
+      entityType: 'TRANSFER',
+      entityId: newTransfer.id,
+      entityRef: transferNum,
+      requestedByUserName: mockCurrentUser.name,
+      assignedToUserName: 'Branch Manager',
+      priority: selectedDevices.length >= 10 ? 'HIGH' : 'MEDIUM',
+    });
+
+    const notify = makeNotification({
+      type: 'TRANSFER_REQUEST',
+      title: 'Transfer awaiting approval',
+      body: approval.description,
+      icon: 'swap_horiz',
+      href: '/approvals',
     });
 
     const audit: AuditEvent = {
@@ -314,19 +377,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       actorUserId: mockCurrentUser.id,
       actorUserName: mockCurrentUser.name,
       actorRole: mockCurrentUser.role,
-      action: 'TRANSFER_DISPATCHED',
+      action: 'TRANSFER_REQUESTED',
       entityType: 'TRANSFER',
       entityId: newTransfer.id,
-      after: { transferRef: transferNum, deviceCount: deviceIds.length },
-      reason: notes || 'Stock redistribution',
+      after: { transferRef: transferNum, deviceCount: deviceIds.length, status: 'DRAFT' },
+      reason: notes || 'Stock redistribution pending approval',
       correlationId: `req-${Date.now()}`,
       timestamp: new Date().toISOString(),
     };
 
     set({
       transfers: [newTransfer, ...state.transfers],
-      devices: updatedDevices,
       auditEvents: [audit, ...state.auditEvents],
+      approvals: [approval, ...state.approvals],
+      notifications: [notify, ...state.notifications],
     });
 
     return newTransfer;
@@ -383,8 +447,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   completeSale: ({ customerId, customerName, customerPhone, items, paymentMethod, locationId }) => {
     const state = get();
     const location = state.locations.find((l) => l.id === locationId);
-    const saleNum = `SO-2026-${Math.floor(100000 + Math.random() * 900000)}`;
     const totalAmount = items.reduce((sum, item) => sum + item.price, 0);
+    const matchedCustomer = state.customers.find((c) => phonesMatch(c.phone, customerPhone));
+    const resolvedCustomerId = matchedCustomer?.id || customerId;
+
+    if (paymentMethod === 'CREDIT') {
+      const limit = matchedCustomer?.creditLimit ?? 500000;
+      const outstanding = matchedCustomer?.outstanding ?? 0;
+      if (outstanding + totalAmount > limit) {
+        return {
+          error: `CREDIT LIMIT EXCEEDED: ${customerName} has ₦${outstanding.toLocaleString()} outstanding against a ₦${limit.toLocaleString()} limit. Remaining headroom: ₦${Math.max(0, limit - outstanding).toLocaleString()}.`,
+        };
+      }
+    }
+
+    const saleNum = `SO-2026-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const deviceIds = items.map((i) => i.deviceId);
 
@@ -392,7 +469,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       id: `so-${Date.now()}`,
       referenceNumber: saleNum,
       organizationId: 'org-abutwins-01',
-      customerId,
+      customerId: resolvedCustomerId,
       customerName,
       customerPhone,
       locationId,
@@ -423,7 +500,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...d,
           status: 'SOLD' as DeviceStatus,
           ownershipType: 'CUSTOMER' as any,
-          customerId,
+          customerId: resolvedCustomerId,
           customerName,
           saleOrderId: newSale.id,
           updatedAt: new Date().toISOString(),
@@ -447,20 +524,59 @@ export const useAppStore = create<AppState>((set, get) => ({
       timestamp: new Date().toISOString(),
     };
 
+    const creditDelta = paymentMethod === 'CREDIT' ? totalAmount : 0;
+    let customers = matchedCustomer
+      ? state.customers.map((c) =>
+          c.id === matchedCustomer.id
+            ? {
+                ...c,
+                totalPurchases: (c.totalPurchases || 0) + totalAmount,
+                outstanding: (c.outstanding || 0) + creditDelta,
+              }
+            : c
+        )
+      : [
+          {
+            id: resolvedCustomerId,
+            organizationId: 'org-abutwins-01',
+            name: customerName,
+            phone: customerPhone,
+            totalPurchases: totalAmount,
+            outstanding: creditDelta,
+            creditLimit: 500000,
+            status: 'ACTIVE' as const,
+            createdAt: new Date().toISOString(),
+          },
+          ...state.customers,
+        ];
+
+    const lowStockAlerts = items.flatMap((item) => {
+      const product = state.products.find((p) => p.id === item.productId);
+      if (!product) return [];
+      const remaining = updatedDevices.filter(
+        (d) =>
+          d.productId === item.productId &&
+          d.currentLocationId === locationId &&
+          (d.status === 'AVAILABLE' || d.status === 'AT_STORE')
+      ).length;
+      if (remaining > product.lowStockThreshold) return [];
+      return [
+        makeNotification({
+          type: 'LOW_STOCK',
+          title: 'Low stock alert',
+          body: `${product.name} — ${remaining} unit(s) remaining at ${location?.name || 'this hub'}`,
+          icon: 'inventory_2',
+          href: '/inventory',
+        }),
+      ];
+    });
+
     set({
       salesOrders: [newSale, ...state.salesOrders],
       devices: updatedDevices,
       auditEvents: [audit, ...state.auditEvents],
-      customers: state.customers.map((c) =>
-        c.id === customerId || c.phone === customerPhone
-          ? {
-              ...c,
-              totalPurchases: (c.totalPurchases || 0) + totalAmount,
-              outstanding:
-                paymentMethod === 'CREDIT' ? (c.outstanding || 0) + totalAmount : c.outstanding,
-            }
-          : c
-      ),
+      customers,
+      notifications: [...lowStockAlerts, ...state.notifications],
       cashMovements: (() => {
         const account = paymentToCashAccount(paymentMethod);
         if (!account) return state.cashMovements;
@@ -480,7 +596,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       })(),
     });
 
-    return newSale;
+    return { sale: newSale };
   },
 
   processReturn: ({
@@ -559,7 +675,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       deviceId,
       imei1,
       productName,
-      status: 'IN_PROGRESS',
+      status: 'LOGGED',
       reportedProblem,
       technicianUserName: technicianUserName || 'Engr. Taiwo',
       partsUsed: [],
@@ -627,7 +743,50 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       repairs: updatedRepairs,
       devices: updatedDevices,
+      notifications: [
+        makeNotification({
+          type: 'REPAIR_COMPLETE',
+          title: passed ? 'Repair QC passed' : 'Repair QC failed',
+          body: passed
+            ? 'Device restocked as refurbished and available for sale.'
+            : 'Device marked damaged. Rework required before restock.',
+          icon: passed ? 'check_circle' : 'error',
+          href: '/repairs',
+        }),
+        ...state.notifications,
+      ],
     });
+  },
+
+  advanceRepairStatus: (ticketId, diagnosisNotes) => {
+    const next: Record<string, RepairTicket['status']> = {
+      LOGGED: 'DIAGNOSING',
+      DIAGNOSING: 'IN_PROGRESS',
+      WAITING_FOR_PARTS: 'IN_PROGRESS',
+      IN_PROGRESS: 'QUALITY_CHECK',
+    };
+    set((state) => ({
+      repairs: state.repairs.map((r) => {
+        if (r.id !== ticketId) return r;
+        const status = next[r.status] || r.status;
+        return {
+          ...r,
+          status,
+          diagnosisNotes: diagnosisNotes || r.diagnosisNotes,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    }));
+  },
+
+  collectRepair: (ticketId) => {
+    set((state) => ({
+      repairs: state.repairs.map((r) =>
+        r.id === ticketId
+          ? { ...r, status: 'COLLECTED' as const, updatedAt: new Date().toISOString() }
+          : r
+      ),
+    }));
   },
 
   addCustomer: ({ name, phone, email, address }) => {
@@ -703,6 +862,245 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     set((state) => ({ suppliers: [supplier, ...state.suppliers] }));
     return supplier;
+  },
+
+  addLocation: ({ name, code, type, city, state, address, managerName }) => {
+    const location: Location = {
+      id: newId('loc'),
+      organizationId: 'org-abutwins-01',
+      name,
+      code,
+      type,
+      city,
+      state: state || city,
+      address,
+      managerName,
+      isVirtual: type === 'VIRTUAL',
+      createdAt: new Date().toISOString(),
+    };
+    set((s) => ({ locations: [...s.locations.filter((l) => !l.isVirtual), location, ...s.locations.filter((l) => l.isVirtual)] }));
+    return location;
+  },
+
+  createPurchaseOrder: ({ supplierId, destinationLocationId, productId, quantity, unitPrice, notes }) => {
+    const state = get();
+    const supplier = state.suppliers.find((s) => s.id === supplierId);
+    const location = state.locations.find((l) => l.id === destinationLocationId);
+    const product = state.products.find((p) => p.id === productId);
+    if (!supplier || !location || !product || quantity <= 0) {
+      return { error: 'Supplier, destination, product, and quantity are required.' };
+    }
+    const order: PurchaseOrder = {
+      id: newId('po'),
+      referenceNumber: `PO-2026-${Math.floor(100000 + Math.random() * 900000)}`,
+      organizationId: 'org-abutwins-01',
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      destinationLocationId: location.id,
+      destinationLocationName: location.name,
+      status: 'DRAFT',
+      items: [
+        {
+          productId: product.id,
+          productName: product.name,
+          expectedQuantity: quantity,
+          receivedQuantity: 0,
+          unitPrice,
+        },
+      ],
+      totalExpectedUnits: quantity,
+      totalReceivedUnits: 0,
+      totalAmount: quantity * unitPrice,
+      currency: 'NGN',
+      notes,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    set({
+      purchaseOrders: [order, ...state.purchaseOrders],
+      suppliers: state.suppliers.map((s) =>
+        s.id === supplier.id
+          ? { ...s, totalOrders: (s.totalOrders || 0) + 1, totalValue: (s.totalValue || 0) + order.totalAmount, outstanding: (s.outstanding || 0) + order.totalAmount }
+          : s
+      ),
+    });
+    return { order };
+  },
+
+  approvePurchaseOrder: (purchaseOrderId) => {
+    set((state) => ({
+      purchaseOrders: state.purchaseOrders.map((po) =>
+        po.id === purchaseOrderId && po.status === 'DRAFT'
+          ? { ...po, status: 'APPROVED' as PurchaseOrderStatus, updatedAt: new Date().toISOString() }
+          : po
+      ),
+    }));
+  },
+
+  receivePurchaseOrder: ({ purchaseOrderId, productId, imeis, condition }) => {
+    const state = get();
+    const po = state.purchaseOrders.find((p) => p.id === purchaseOrderId);
+    if (!po) return { success: false, addedCount: 0, duplicates: [], error: 'Purchase order not found.' };
+    if (po.status !== 'APPROVED' && po.status !== 'PARTIALLY_RECEIVED' && po.status !== 'ORDERED') {
+      return { success: false, addedCount: 0, duplicates: [], error: 'PO must be approved before goods receipt.' };
+    }
+    const product = state.products.find((p) => p.id === productId);
+    if (!product) return { success: false, addedCount: 0, duplicates: [], error: 'Product not found.' };
+
+    const result = get().receiveDevices({
+      productId,
+      imeis,
+      condition,
+      costPrice: po.items.find((i) => i.productId === productId)?.unitPrice || product.defaultCostPrice,
+      sellingPrice: product.defaultSellingPrice,
+      locationId: po.destinationLocationId,
+    });
+
+    const next = get();
+    const added = result.addedCount;
+    const purchaseOrders = next.purchaseOrders.map((p) => {
+      if (p.id !== purchaseOrderId) return p;
+      const items = p.items.map((item) =>
+        item.productId === productId ? { ...item, receivedQuantity: item.receivedQuantity + added } : item
+      );
+      const totalReceivedUnits = items.reduce((sum, item) => sum + item.receivedQuantity, 0);
+      const status: PurchaseOrderStatus =
+        totalReceivedUnits >= p.totalExpectedUnits ? 'RECEIVED' : 'PARTIALLY_RECEIVED';
+      return { ...p, items, totalReceivedUnits, status, updatedAt: new Date().toISOString() };
+    });
+
+    const receipt: GoodsReceipt = {
+      id: newId('grn'),
+      referenceNumber: `GRN-2026-${Math.floor(100000 + Math.random() * 900000)}`,
+      organizationId: 'org-abutwins-01',
+      purchaseOrderId: po.id,
+      purchaseOrderRef: po.referenceNumber,
+      locationId: po.destinationLocationId,
+      locationName: po.destinationLocationName,
+      scannedDevices: imeis
+        .filter((imei) => !result.duplicates.includes(imei))
+        .map((imei) => ({
+          productId,
+          imei1: imei,
+          condition,
+          status: 'AVAILABLE' as const,
+        })),
+      totalUnitsReceived: added,
+      receivedByUserId: mockCurrentUser.id,
+      receivedByUserName: mockCurrentUser.name,
+      createdAt: new Date().toISOString(),
+    };
+
+    set({
+      purchaseOrders,
+      goodsReceipts: [receipt, ...next.goodsReceipts],
+    });
+
+    return { ...result, error: result.addedCount === 0 ? 'No new IMEIs were received (duplicates or empty).' : undefined };
+  },
+
+  submitStockCount: ({ locationId, scannedImeis, adjustmentReason }) => {
+    const state = get();
+    const location = state.locations.find((l) => l.id === locationId);
+    const expected = state.devices.filter(
+      (d) =>
+        d.currentLocationId === locationId &&
+        d.status !== 'SOLD' &&
+        d.status !== 'WRITTEN_OFF' &&
+        d.status !== 'DISPOSED'
+    );
+    const expectedImeis = expected.map((d) => d.imei1);
+    const missingImeis = expectedImeis.filter((imei) => !scannedImeis.includes(imei));
+    const unexpectedImeis = scannedImeis.filter((imei) => !expectedImeis.includes(imei));
+    const count: InventoryCount = {
+      id: newId('cnt'),
+      referenceNumber: `CNT-2026-${Math.floor(100000 + Math.random() * 900000)}`,
+      organizationId: 'org-abutwins-01',
+      locationId,
+      locationName: location?.name || 'Location',
+      status: missingImeis.length === 0 && unexpectedImeis.length === 0 ? 'COMPLETED' : 'IN_PROGRESS',
+      frozenAt: new Date().toISOString(),
+      expectedUnits: expectedImeis.length,
+      scannedUnits: scannedImeis.length,
+      varianceUnits: scannedImeis.length - expectedImeis.length,
+      scannedImeis,
+      missingImeis,
+      unexpectedImeis,
+      createdByUserId: mockCurrentUser.id,
+      createdByUserName: mockCurrentUser.name,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const needsApproval = missingImeis.length > 0 || unexpectedImeis.length > 0;
+    const approval = needsApproval
+      ? makeApproval({
+          type: 'STOCK_ADJUSTMENT',
+          subject: `Cycle count variance — ${location?.name}`,
+          description: `${missingImeis.length} missing, ${unexpectedImeis.length} unexpected. ${adjustmentReason}`,
+          entityType: 'COUNT',
+          entityId: count.id,
+          entityRef: count.referenceNumber,
+          requestedByUserName: mockCurrentUser.name,
+          assignedToUserName: 'Auditor',
+          priority: missingImeis.length >= 3 ? 'CRITICAL' : 'HIGH',
+        })
+      : null;
+
+    set({
+      inventoryCounts: [count, ...state.inventoryCounts],
+      approvals: approval ? [approval, ...state.approvals] : state.approvals,
+      notifications: approval
+        ? [
+            makeNotification({
+              type: 'APPROVAL_REQUEST',
+              title: 'Stock adjustment requires approval',
+              body: approval.description,
+              icon: 'inventory_2',
+              href: '/approvals',
+            }),
+            ...state.notifications,
+          ]
+        : state.notifications,
+    });
+
+    return count;
+  },
+
+  logPriceOverride: ({ productName, imei, salePrice, costPrice, requestedByUserName }) => {
+    const approval = makeApproval({
+      type: 'SELL_BELOW_MIN',
+      subject: 'Sale below minimum price',
+      description: `${productName} (IMEI ${imei}) sold at ₦${salePrice.toLocaleString()} (cost floor: ₦${costPrice.toLocaleString()}). Supervisor passcode authorized on POS.`,
+      entityType: 'SALE',
+      entityRef: imei,
+      requestedByUserName,
+      assignedToUserName: 'Branch Manager',
+      priority: 'HIGH',
+    });
+    approval.status = 'APPROVED';
+    approval.respondedAt = new Date().toISOString();
+    approval.responseNotes = 'Authorized on POS with supervisor passcode.';
+    set((state) => ({
+      approvals: [approval, ...state.approvals],
+      auditEvents: [
+        {
+          eventId: newId('aud'),
+          organizationId: 'org-abutwins-01',
+          actorUserId: mockCurrentUser.id,
+          actorUserName: requestedByUserName,
+          actorRole: mockCurrentUser.role,
+          action: 'SELL_BELOW_MIN_OVERRIDE',
+          entityType: 'SALE',
+          entityId: imei,
+          after: { productName, salePrice, costPrice },
+          reason: 'Supervisor passcode override at POS',
+          correlationId: `req-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+        },
+        ...state.auditEvents,
+      ],
+    }));
   },
 
   completeSwap: ({
@@ -983,8 +1381,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
 
       const expenses = state.expenses.map((e) => {
-        if (target?.entityId && e.id === target.entityId) {
-          return { ...e, status: status === 'APPROVED' ? 'APPROVED' as const : 'REJECTED' as const };
+        if (target?.entityId && e.id === target.entityId && target.entityType === 'EXPENSE') {
+          return { ...e, status: status === 'APPROVED' ? ('APPROVED' as const) : ('REJECTED' as const) };
         }
         return e;
       });
@@ -1012,18 +1410,91 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
       }
 
-      const notify: AppNotification = {
-        id: `ntf-${Date.now()}`,
+      let transfers = state.transfers;
+      let devices = state.devices;
+      if (target?.type === 'TRANSFER' && target.entityId) {
+        const transfer = state.transfers.find((t) => t.id === target.entityId);
+        if (transfer) {
+          if (status === 'APPROVED') {
+            const fromLoc = state.locations.find((l) => l.id === transfer.fromLocationId);
+            const toLoc = state.locations.find((l) => l.id === transfer.toLocationId);
+            transfers = state.transfers.map((t) =>
+              t.id === transfer.id
+                ? {
+                    ...t,
+                    status: 'IN_TRANSIT' as const,
+                    dispatchedByUserId: mockCurrentUser.id,
+                    dispatchedByUserName: mockCurrentUser.name,
+                    dispatchedAt: new Date().toISOString(),
+                  }
+                : t
+            );
+            devices = state.devices.map((d) =>
+              transfer.deviceIds.includes(d.id)
+                ? {
+                    ...d,
+                    status: 'IN_TRANSIT' as DeviceStatus,
+                    currentLocationId: 'loc-transit',
+                    currentLocationName: `In-Transit (${fromLoc?.code} → ${toLoc?.code})`,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : d
+            );
+          } else {
+            transfers = state.transfers.map((t) =>
+              t.id === transfer.id ? { ...t, status: 'CANCELLED' as const } : t
+            );
+          }
+        }
+      }
+
+      let inventoryCounts = state.inventoryCounts;
+      if (target?.type === 'STOCK_ADJUSTMENT' && target.entityId) {
+        const count = state.inventoryCounts.find((c) => c.id === target.entityId);
+        if (count) {
+          inventoryCounts = state.inventoryCounts.map((c) =>
+            c.id === count.id
+              ? {
+                  ...c,
+                  status: status === 'APPROVED' ? ('APPROVED' as const) : ('CANCELLED' as const),
+                  approvedByUserId: mockCurrentUser.id,
+                  approvedByUserName: mockCurrentUser.name,
+                  updatedAt: new Date().toISOString(),
+                }
+              : c
+          );
+          if (status === 'APPROVED') {
+            devices = devices.map((d) =>
+              count.missingImeis.includes(d.imei1)
+                ? {
+                    ...d,
+                    status: 'WRITTEN_OFF' as DeviceStatus,
+                    notes: `Written off after cycle count ${count.referenceNumber}`,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : d
+            );
+          }
+        }
+      }
+
+      const notify = makeNotification({
         type: 'APPROVAL_REQUEST',
         title: `Request ${status.toLowerCase()}`,
         body: `${target?.referenceNumber || id} — ${target?.subject || 'Approval'}`,
         icon: status === 'APPROVED' ? 'check_circle' : 'cancel',
         href: '/approvals',
-        isRead: false,
-        createdAt: new Date().toISOString(),
-      };
+      });
 
-      return { approvals, expenses, cashMovements, notifications: [notify, ...state.notifications] };
+      return {
+        approvals,
+        expenses,
+        cashMovements,
+        transfers,
+        devices,
+        inventoryCounts,
+        notifications: [notify, ...state.notifications],
+      };
     });
   },
 

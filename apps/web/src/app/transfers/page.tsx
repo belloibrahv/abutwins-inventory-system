@@ -85,7 +85,7 @@ export default function TransfersPage() {
             Inter-Location Transfer Hub
           </h1>
           <p className="text-xs text-brand-gray-500 font-medium mt-0.5">
-            Dispatch, track in-transit batches, and resolve destination discrepancies.
+            Request, approve, dispatch, then scan at destination. Devices stay on the shelf until a manager approves.
           </p>
         </div>
         <button
@@ -93,15 +93,16 @@ export default function TransfersPage() {
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blue-hover text-white text-xs font-bold transition-all shadow-sm self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
-          <span>Create Transfer Dispatch</span>
+          <span>Request Transfer</span>
         </button>
       </div>
 
       {/* Transfers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {transfers.map((transfer) => {
-          const isPendingReceipt = transfer.status === 'IN_TRANSIT';
+          const isPendingReceipt = transfer.status === 'IN_TRANSIT' || transfer.status === 'DISPATCHED';
           const isDiscrepant = transfer.status === 'DISCREPANCY';
+          const isDraft = transfer.status === 'DRAFT';
 
           return (
             <div
@@ -119,10 +120,14 @@ export default function TransfersPage() {
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : isDiscrepant
                         ? 'bg-red-50 text-red-700 border-red-200 animate-pulse'
+                        : isDraft
+                        ? 'bg-blue-50 text-blue-700 border-blue-200'
+                        : transfer.status === 'CANCELLED'
+                        ? 'bg-brand-gray-100 text-brand-gray-500 border-brand-gray-200'
                         : 'bg-amber-50 text-amber-700 border-amber-200'
                     }`}
                   >
-                    {transfer.status}
+                    {transfer.status.replace(/_/g, ' ')}
                   </span>
                 </div>
 
@@ -155,6 +160,12 @@ export default function TransfersPage() {
               </div>
 
               {/* Action */}
+              {isDraft && (
+                <div className="p-2.5 rounded-xl bg-blue-50 text-blue-800 text-xs font-medium border border-blue-200">
+                  Awaiting manager approval. Devices remain at origin until approved.
+                </div>
+              )}
+
               {isPendingReceipt && (
                 <button
                   onClick={() => {
@@ -295,7 +306,7 @@ export default function TransfersPage() {
                   disabled={selectedDeviceIds.length === 0}
                   className="px-6 py-2 rounded-xl bg-brand-blue hover:bg-brand-blue-hover disabled:opacity-40 text-white text-xs font-bold shadow-sm"
                 >
-                  Dispatch {selectedDeviceIds.length} Unit(s)
+                  Dispatch {selectedDeviceIds.length} Unit(s) for Approval
                 </button>
               </div>
             </form>

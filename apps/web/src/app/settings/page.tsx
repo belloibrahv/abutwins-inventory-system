@@ -63,6 +63,13 @@ const SETTING_SECTIONS: SettingSection[] = [
     id: 'whatsapp', label: 'WhatsApp', icon: 'chat',
     settings: [],
   },
+  {
+    id: 'security', label: 'Access & MFA', icon: 'security',
+    settings: [
+      { key: 'mfaEnabled', label: 'Require email OTP at login (demo)', type: 'toggle', value: false },
+      { key: 'sessionTimeout', label: 'Idle session timeout (minutes)', type: 'number', value: '30' },
+    ],
+  },
 ];
 
 export default function SettingsPage() {

@@ -63,7 +63,7 @@ export default function ApprovalsPage() {
           <span className="material-symbols-rounded text-orange-600 text-2xl" style={{ fontVariationSettings: "'FILL' 1" }}>warning</span>
           <div>
             <p className="text-sm font-bold text-orange-900">{pending} requests require your action</p>
-            <p className="text-xs text-orange-700">Below-min sales, stock write-offs, and expenses above ₦200,000 land here.</p>
+            <p className="text-xs text-brand-gray-500">Transfers, stock write-offs, below-min sales, and expenses above ₦200,000 land here.</p>
           </div>
         </div>
       )}

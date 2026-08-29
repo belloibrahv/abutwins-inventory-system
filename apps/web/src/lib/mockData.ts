@@ -17,6 +17,7 @@ import type {
   Supplier,
   ApprovalRequest,
   AppNotification,
+  GoodsReceipt,
 } from '@abutwins/types';
 
 export const mockOrganization: Organization = {
@@ -38,6 +39,7 @@ export const mockLocations: Location[] = [
     address: 'Plot 14 Commercial Avenue, Yaba',
     city: 'Lagos',
     state: 'Lagos',
+    managerName: 'Alhaji Abubakar Ibrahim',
     isVirtual: false,
     createdAt: '2025-01-15T09:00:00Z',
   },
@@ -50,6 +52,7 @@ export const mockLocations: Location[] = [
     address: 'Computer Village, Ikeja',
     city: 'Lagos',
     state: 'Lagos',
+    managerName: 'Mrs Chioma Bello',
     isVirtual: false,
     createdAt: '2025-01-15T09:00:00Z',
   },
@@ -62,6 +65,7 @@ export const mockLocations: Location[] = [
     address: 'Wuse II, Abuja',
     city: 'Abuja',
     state: 'FCT',
+    managerName: 'Mr Taiwo Adeyemi',
     isVirtual: false,
     createdAt: '2025-02-01T09:00:00Z',
   },
@@ -74,6 +78,7 @@ export const mockLocations: Location[] = [
     address: 'Level 2, Technical Wing, Ikeja',
     city: 'Lagos',
     state: 'Lagos',
+    managerName: 'Engr Seun Okafor',
     isVirtual: false,
     createdAt: '2025-02-10T09:00:00Z',
   },
@@ -1122,6 +1127,113 @@ export const mockSuppliers: Supplier[] = [
     status: 'INACTIVE',
   },
 ];
+
+export const mockPurchaseOrders: PurchaseOrder[] = [
+  {
+    id: 'po1',
+    referenceNumber: 'PO-2026-000101',
+    organizationId: 'org-abutwins-01',
+    supplierId: 's1',
+    supplierName: 'Global Tech Wholesale FZE',
+    destinationLocationId: 'loc-lag-wh',
+    destinationLocationName: 'Lagos Main Warehouse',
+    status: 'RECEIVED',
+    items: [
+      {
+        productId: 'prod-ip15pm',
+        productName: 'iPhone 15 Pro Max 256GB',
+        expectedQuantity: 24,
+        receivedQuantity: 24,
+        unitPrice: 1200000,
+      },
+    ],
+    totalExpectedUnits: 24,
+    totalReceivedUnits: 24,
+    totalAmount: 28800000,
+    currency: 'NGN',
+    createdAt: '2026-08-10T09:00:00Z',
+    updatedAt: '2026-08-15T14:00:00Z',
+  },
+  {
+    id: 'po2',
+    referenceNumber: 'PO-2026-000102',
+    organizationId: 'org-abutwins-01',
+    supplierId: 's2',
+    supplierName: 'Shenzhen Gadget Hub Ltd',
+    destinationLocationId: 'loc-lag-wh',
+    destinationLocationName: 'Lagos Main Warehouse',
+    status: 'PARTIALLY_RECEIVED',
+    items: [
+      {
+        productId: 'prod-s24u',
+        productName: 'Samsung Galaxy S24 Ultra 512GB',
+        expectedQuantity: 50,
+        receivedQuantity: 20,
+        unitPrice: 1100000,
+      },
+    ],
+    totalExpectedUnits: 50,
+    totalReceivedUnits: 20,
+    totalAmount: 55000000,
+    currency: 'NGN',
+    createdAt: '2026-08-18T09:00:00Z',
+    updatedAt: '2026-08-22T11:00:00Z',
+  },
+  {
+    id: 'po3',
+    referenceNumber: 'PO-2026-000103',
+    organizationId: 'org-abutwins-01',
+    supplierId: 's3',
+    supplierName: 'Lagos Electronics Depot',
+    destinationLocationId: 'loc-abj-hub',
+    destinationLocationName: 'Abuja Distribution Hub',
+    status: 'APPROVED',
+    items: [
+      {
+        productId: 'prod-ip15p',
+        productName: 'iPhone 15 Pro 128GB',
+        expectedQuantity: 12,
+        receivedQuantity: 0,
+        unitPrice: 800000,
+      },
+    ],
+    totalExpectedUnits: 12,
+    totalReceivedUnits: 0,
+    totalAmount: 9600000,
+    currency: 'NGN',
+    createdAt: '2026-08-22T09:00:00Z',
+    updatedAt: '2026-08-22T09:00:00Z',
+  },
+  {
+    id: 'po4',
+    referenceNumber: 'PO-2026-000104',
+    organizationId: 'org-abutwins-01',
+    supplierId: 's1',
+    supplierName: 'Global Tech Wholesale FZE',
+    destinationLocationId: 'loc-lag-wh',
+    destinationLocationName: 'Lagos Main Warehouse',
+    status: 'DRAFT',
+    items: [
+      {
+        productId: 'prod-mbp14',
+        productName: 'MacBook Pro 14" M3 Pro 512GB',
+        expectedQuantity: 30,
+        receivedQuantity: 0,
+        unitPrice: 1300000,
+      },
+    ],
+    totalExpectedUnits: 30,
+    totalReceivedUnits: 0,
+    totalAmount: 39000000,
+    currency: 'NGN',
+    createdAt: '2026-08-27T09:00:00Z',
+    updatedAt: '2026-08-27T09:00:00Z',
+  },
+];
+
+export const mockGoodsReceipts: GoodsReceipt[] = [];
+
+export const mockInventoryCounts: InventoryCount[] = [];
 
 export const mockApprovals: ApprovalRequest[] = [
   {
