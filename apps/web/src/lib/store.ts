@@ -19,7 +19,10 @@ import type {
   ApprovalStatus,
   AppNotification,
   NotificationType,
+  CashMovement,
+  WhatsAppConfig,
 } from '@abutwins/types';
+import { paymentToCashAccount } from './whatsapp';
 import {
   mockDevices,
   mockProducts,
@@ -37,6 +40,8 @@ import {
   mockSuppliers,
   mockApprovals,
   mockNotifications,
+  mockCashMovements,
+  mockWhatsAppConfig,
 } from './mockData';
 
 interface AppState {
@@ -56,6 +61,8 @@ interface AppState {
   suppliers: Supplier[];
   approvals: ApprovalRequest[];
   notifications: AppNotification[];
+  cashMovements: CashMovement[];
+  whatsapp: WhatsAppConfig;
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -158,6 +165,7 @@ interface AppState {
   respondToApproval: (id: string, status: Extract<ApprovalStatus, 'APPROVED' | 'REJECTED'>, notes: string) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  updateWhatsappConfig: (patch: Partial<WhatsAppConfig>) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -177,6 +185,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   suppliers: mockSuppliers,
   approvals: mockApprovals,
   notifications: mockNotifications,
+  cashMovements: mockCashMovements as CashMovement[],
+  whatsapp: mockWhatsAppConfig,
   isSearchOpen: false,
   searchQuery: '',
 
@@ -441,6 +451,33 @@ export const useAppStore = create<AppState>((set, get) => ({
       salesOrders: [newSale, ...state.salesOrders],
       devices: updatedDevices,
       auditEvents: [audit, ...state.auditEvents],
+      customers: state.customers.map((c) =>
+        c.id === customerId || c.phone === customerPhone
+          ? {
+              ...c,
+              totalPurchases: (c.totalPurchases || 0) + totalAmount,
+              outstanding:
+                paymentMethod === 'CREDIT' ? (c.outstanding || 0) + totalAmount : c.outstanding,
+            }
+          : c
+      ),
+      cashMovements: (() => {
+        const account = paymentToCashAccount(paymentMethod);
+        if (!account) return state.cashMovements;
+        const movement: CashMovement = {
+          id: `cm-${Date.now()}`,
+          direction: 'IN',
+          source: 'SALE',
+          account,
+          amount: totalAmount,
+          reference: saleNum,
+          counterparty: customerName,
+          locationId,
+          locationName: location?.name || 'Retail Store',
+          createdAt: new Date().toISOString(),
+        };
+        return [movement, ...state.cashMovements];
+      })(),
     });
 
     return newSale;
@@ -612,26 +649,42 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   recordCustomerPayment: (customerId, amount) => {
-    set((state) => ({
-      customers: state.customers.map((c) =>
-        c.id === customerId
-          ? { ...c, outstanding: Math.max(0, (c.outstanding || 0) - amount) }
-          : c
-      ),
-      notifications: [
-        {
-          id: `ntf-${Date.now()}`,
-          type: 'SYSTEM' as NotificationType,
-          title: 'Customer payment recorded',
-          body: `₦${amount.toLocaleString()} applied to customer ledger`,
-          icon: 'payments',
-          href: '/customers',
-          isRead: false,
-          createdAt: new Date().toISOString(),
-        },
-        ...state.notifications,
-      ],
-    }));
+    set((state) => {
+      const account = paymentToCashAccount('TRANSFER') || 'BANK';
+      const movement: CashMovement = {
+        id: `cm-${Date.now()}`,
+        direction: 'IN',
+        source: 'CUSTOMER_PAYMENT',
+        account,
+        amount,
+        reference: `PAY-${Date.now()}`,
+        counterparty: state.customers.find((c) => c.id === customerId)?.name || 'Customer',
+        locationId: state.currentLocationId,
+        locationName: state.locations.find((l) => l.id === state.currentLocationId)?.name || 'Store',
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        customers: state.customers.map((c) =>
+          c.id === customerId
+            ? { ...c, outstanding: Math.max(0, (c.outstanding || 0) - amount) }
+            : c
+        ),
+        cashMovements: [movement, ...state.cashMovements],
+        notifications: [
+          {
+            id: `ntf-${Date.now()}`,
+            type: 'SYSTEM' as NotificationType,
+            title: 'Customer payment recorded',
+            body: `₦${amount.toLocaleString()} applied to customer ledger`,
+            icon: 'payments',
+            href: '/customers',
+            isRead: false,
+            createdAt: new Date().toISOString(),
+          },
+          ...state.notifications,
+        ],
+      };
+    });
   },
 
   addSupplier: ({ name, contactPerson, email, phone, address }) => {
@@ -796,6 +849,24 @@ export const useAppStore = create<AppState>((set, get) => ({
       devices: updatedDevices,
       auditEvents: [audit, ...state.auditEvents],
       notifications: [notify, ...state.notifications],
+      cashMovements: (() => {
+        const account = paymentToCashAccount(paymentMethod);
+        if (!account || paid <= 0) return state.cashMovements;
+        const movement: CashMovement = {
+          id: `cm-${Date.now()}`,
+          direction: 'IN',
+          source: 'SWAP',
+          account,
+          amount: paid,
+          reference: swapNum,
+          counterparty: customerName,
+          locationId,
+          locationName: location.name,
+          createdAt: new Date().toISOString(),
+          notes: 'Swap cash top-up',
+        };
+        return [movement, ...state.cashMovements];
+      })(),
     });
 
     return { swap };
@@ -873,7 +944,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       ];
     }
 
-    set({ expenses: [expense, ...state.expenses], approvals, notifications });
+    let cashMovements = state.cashMovements;
+    if (!needsApproval) {
+      const account = paymentToCashAccount(paymentMethod) || 'BANK';
+      cashMovements = [
+        {
+          id: `cm-${Date.now()}`,
+          direction: 'OUT',
+          source: 'EXPENSE',
+          account,
+          amount,
+          reference: expense.voucherNumber,
+          counterparty: beneficiaryName,
+          locationId,
+          locationName: location?.name || 'Store',
+          createdAt: new Date().toISOString(),
+        },
+        ...cashMovements,
+      ];
+    }
+
+    set({ expenses: [expense, ...state.expenses], approvals, notifications, cashMovements });
     return expense;
   },
 
@@ -898,6 +989,29 @@ export const useAppStore = create<AppState>((set, get) => ({
         return e;
       });
 
+      let cashMovements = state.cashMovements;
+      if (status === 'APPROVED' && target?.entityType === 'EXPENSE' && target.entityId) {
+        const exp = expenses.find((e) => e.id === target.entityId);
+        if (exp && !cashMovements.some((m) => m.reference === exp.voucherNumber)) {
+          const account = paymentToCashAccount(exp.paymentMethod) || 'BANK';
+          cashMovements = [
+            {
+              id: `cm-${Date.now()}`,
+              direction: 'OUT',
+              source: 'EXPENSE',
+              account,
+              amount: exp.amount,
+              reference: exp.voucherNumber,
+              counterparty: exp.beneficiaryName,
+              locationId: exp.locationId,
+              locationName: exp.locationName,
+              createdAt: new Date().toISOString(),
+            },
+            ...cashMovements,
+          ];
+        }
+      }
+
       const notify: AppNotification = {
         id: `ntf-${Date.now()}`,
         type: 'APPROVAL_REQUEST',
@@ -909,7 +1023,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         createdAt: new Date().toISOString(),
       };
 
-      return { approvals, expenses, notifications: [notify, ...state.notifications] };
+      return { approvals, expenses, cashMovements, notifications: [notify, ...state.notifications] };
     });
   },
 
@@ -923,5 +1037,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({
       notifications: state.notifications.map((n) => ({ ...n, isRead: true })),
     }));
+  },
+
+  updateWhatsappConfig: (patch) => {
+    set((state) => ({ whatsapp: { ...state.whatsapp, ...patch } }));
   },
 }));

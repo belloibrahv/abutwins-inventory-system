@@ -144,13 +144,26 @@ export default function CustomersPage() {
                   </td>
                   <td className="px-4 py-3.5">
                     {(customer.outstanding || 0) > 0 && (
-                      <button
-                        onClick={() => { setPayCustomerId(customer.id); setPayAmount(''); setError(''); }}
-                        className="md-btn-tonal text-xs py-1.5 px-3"
-                      >
-                        <span className="material-symbols-rounded text-sm">payments</span>
-                        Record payment
-                      </button>
+                      <div className="flex gap-1 justify-end">
+                        <button
+                          onClick={() => { setPayCustomerId(customer.id); setPayAmount(''); setError(''); }}
+                          className="md-btn-tonal text-xs py-1.5 px-3"
+                        >
+                          <span className="material-symbols-rounded text-sm">payments</span>
+                          Pay
+                        </button>
+                        <a
+                          href={`https://wa.me/${customer.phone.replace(/\D/g, '').replace(/^0/, '234')}?text=${encodeURIComponent(
+                            `Dear ${customer.name},\n\nThis is Abu Twins. Your outstanding balance is ₦${(customer.outstanding || 0).toLocaleString()}. Kindly settle at your earliest convenience.\n\nThank you.`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="md-btn-tonal text-xs py-1.5 px-3"
+                        >
+                          <span className="material-symbols-rounded text-sm">chat</span>
+                          WA
+                        </a>
+                      </div>
                     )}
                   </td>
                 </tr>

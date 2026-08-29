@@ -154,6 +154,35 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <div className="p-6 rounded-2xl bg-white border border-brand-gray-200 shadow-sm space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-bold text-brand-blue-dark">BI mix — sales, expenses, cash, AR</h2>
+            <p className="text-[11px] text-brand-gray-500">Bars scale to the largest figure in this snapshot.</p>
+          </div>
+          <Link href="/accounting" className="text-xs font-bold text-brand-blue">Open accounting</Link>
+        </div>
+        {[
+          { label: 'Net sales', value: netSales, color: 'bg-brand-blue' },
+          { label: 'Net profit', value: Math.max(0, netProfit), color: 'bg-emerald-600' },
+          { label: 'Customer AR', value: customerDebt, color: 'bg-rose-500' },
+          { label: 'Supplier AP', value: supplierDebt, color: 'bg-amber-500' },
+        ].map((row) => {
+          const max = Math.max(netSales, netProfit, customerDebt, supplierDebt, 1);
+          return (
+            <div key={row.label} className="space-y-1">
+              <div className="flex justify-between text-[11px] font-semibold">
+                <span>{row.label}</span>
+                <span className="font-mono">{formatNaira(row.value)}</span>
+              </div>
+              <div className="h-2 rounded-full bg-brand-gray-100 overflow-hidden">
+                <div className={`h-full ${row.color} rounded-full`} style={{ width: `${Math.min(100, (row.value / max) * 100)}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {/* KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Valuation */}

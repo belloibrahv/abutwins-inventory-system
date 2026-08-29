@@ -1,5 +1,6 @@
 'use client';
 import React, { useState } from 'react';
+import { useAppStore } from '@/lib/store';
 
 interface SettingEntry {
   key: string;
@@ -58,11 +59,16 @@ const SETTING_SECTIONS: SettingSection[] = [
       { key: 'debtOverdueNotif', label: 'Overdue Debt Alerts', type: 'toggle', value: true },
     ],
   },
+  {
+    id: 'whatsapp', label: 'WhatsApp', icon: 'chat',
+    settings: [],
+  },
 ];
 
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('organization');
   const [saved, setSaved] = useState(false);
+  const { whatsapp, updateWhatsappConfig } = useAppStore();
 
   const currentSection = SETTING_SECTIONS.find(s => s.id === activeSection)!;
 
@@ -110,7 +116,47 @@ export default function SettingsPage() {
           </div>
 
           <div className="space-y-5">
-            {currentSection.settings.map((setting) => (
+            {activeSection === 'whatsapp' ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-4">
+                  <p className="text-sm font-semibold text-brand-charcoal">Enable WhatsApp send</p>
+                  <button
+                    type="button"
+                    onClick={() => updateWhatsappConfig({ enabled: !whatsapp.enabled })}
+                    className={`relative inline-flex w-12 h-6 rounded-full transition-colors ${whatsapp.enabled ? 'bg-brand-blue' : 'bg-brand-gray-300'}`}
+                  >
+                    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${whatsapp.enabled ? 'translate-x-6' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-brand-charcoal mb-1">Business WhatsApp number</p>
+                  <input
+                    className="md-input"
+                    value={whatsapp.businessNumber}
+                    onChange={(e) => updateWhatsappConfig({ businessNumber: e.target.value })}
+                    placeholder="2348031002000"
+                  />
+                  <p className="text-[11px] text-brand-gray-400 mt-1">Use international format without +. Receipts and debt reminders open WhatsApp with a prefilled message.</p>
+                </div>
+                {[
+                  { key: 'sendReceipts' as const, label: 'Send receipts to customers' },
+                  { key: 'sendDebtReminders' as const, label: 'Send overdue debt reminders' },
+                  { key: 'sendRepairComplete' as const, label: 'Notify when repairs complete' },
+                ].map((item) => (
+                  <div key={item.key} className="flex items-center justify-between gap-4">
+                    <p className="text-sm font-semibold text-brand-charcoal">{item.label}</p>
+                    <button
+                      type="button"
+                      onClick={() => updateWhatsappConfig({ [item.key]: !whatsapp[item.key] })}
+                      className={`relative inline-flex w-12 h-6 rounded-full transition-colors ${whatsapp[item.key] ? 'bg-brand-blue' : 'bg-brand-gray-300'}`}
+                    >
+                      <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${whatsapp[item.key] ? 'translate-x-6' : 'translate-x-0.5'}`} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              currentSection.settings.map((setting) => (
               <div key={setting.key} className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-brand-charcoal">{setting.label}</p>
@@ -129,7 +175,7 @@ export default function SettingsPage() {
                   )}
                 </div>
               </div>
-            ))}
+            )))}
           </div>
 
           <div className="flex justify-end pt-4 border-t border-brand-gray-100">

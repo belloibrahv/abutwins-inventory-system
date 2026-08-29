@@ -1,0 +1,18 @@
+{
+  "name": "Abu Twins ATEOP",
+  "short_name": "ATEOP",
+  "description": "Abu Twins Enterprise Operations Platform — inventory, IMEI, sales, accounting.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F5",
+  "theme_color": "#2B44A8",
+  "lang": "en-NG",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

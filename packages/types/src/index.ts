@@ -1037,3 +1037,52 @@ export interface AppNotification {
   createdAt: string;
 }
 
+// ==========================================
+// 23. Accounting — cashbook, journals, WhatsApp
+// ==========================================
+export type CashDirection = 'IN' | 'OUT';
+export type CashSource =
+  | 'SALE'
+  | 'SWAP'
+  | 'EXPENSE'
+  | 'CUSTOMER_PAYMENT'
+  | 'SUPPLIER_PAYMENT'
+  | 'PETTY_CASH';
+export type CashAccount = 'CASH' | 'BANK' | 'POS' | 'PETTY_CASH';
+
+export interface CashMovement {
+  id: string;
+  direction: CashDirection;
+  source: CashSource;
+  account: CashAccount;
+  amount: number;
+  reference: string;
+  counterparty: string;
+  locationId: string;
+  locationName: string;
+  createdAt: string;
+  notes?: string;
+}
+
+export interface JournalLine {
+  account: string;
+  debit: number;
+  credit: number;
+}
+
+export interface JournalEntry {
+  id: string;
+  date: string;
+  description: string;
+  reference: string;
+  lines: JournalLine[];
+}
+
+export interface WhatsAppConfig {
+  enabled: boolean;
+  businessNumber: string;
+  sendReceipts: boolean;
+  sendDebtReminders: boolean;
+  sendRepairComplete: boolean;
+}
+

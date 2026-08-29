@@ -25,6 +25,14 @@ export const metadata: Metadata = {
   description:
     'Enterprise-grade inventory management, IMEI tracking, multi-branch operations, sales, returns, accounting, and audit platform for Abu Twins.',
   robots: { index: false, follow: false },
+  manifest: '/manifest.json',
+  applicationName: 'Abu Twins ATEOP',
+  appleWebApp: {
+    capable: true,
+    title: 'ATEOP',
+    statusBarStyle: 'default',
+  },
+  themeColor: '#2B44A8',
 };
 
 export default function RootLayout({

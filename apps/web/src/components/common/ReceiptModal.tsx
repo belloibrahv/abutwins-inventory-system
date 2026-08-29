@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useRef } from 'react';
+import { useAppStore } from '@/lib/store';
+import { receiptWhatsAppMessage, whatsappUrl } from '@/lib/whatsapp';
 
 export interface ReceiptData {
   type: 'SALE' | 'SWAP' | 'TRANSFER' | 'PURCHASE';
@@ -41,6 +43,7 @@ interface ReceiptModalProps {
 
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) => {
   const printRef = useRef<HTMLDivElement>(null);
+  const whatsapp = useAppStore((s) => s.whatsapp);
 
   if (!receipt) return null;
 
@@ -68,6 +71,28 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
               <span className="material-symbols-rounded text-sm">print</span>
               Print (80mm)
             </button>
+            {receipt.customerPhone && whatsapp.enabled && whatsapp.sendReceipts && (
+              <a
+                href={whatsappUrl(
+                  receipt.customerPhone,
+                  receiptWhatsAppMessage({
+                    type: receipt.type,
+                    referenceNumber: receipt.referenceNumber,
+                    customerName: receipt.customerName,
+                    totalAmount: receipt.totalAmount,
+                    amountPaid: receipt.amountPaid,
+                    balanceDue: receipt.balanceDue,
+                    storeName: receipt.storeName,
+                  })
+                )}
+                target="_blank"
+                rel="noreferrer"
+                className="md-btn-tonal py-1.5 px-3 text-xs"
+              >
+                <span className="material-symbols-rounded text-sm">chat</span>
+                WhatsApp
+              </a>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-xl hover:bg-brand-gray-100 text-brand-gray-400"

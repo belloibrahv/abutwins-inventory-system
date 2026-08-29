@@ -69,6 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
       label: 'Finance',
       items: [
         { label: 'Expenses & Ledger', href: '/expenses', icon: 'account_balance_wallet' },
+        { label: 'Accounting', href: '/accounting', icon: 'account_balance' },
         { label: 'Financial Reports', href: '/reports', icon: 'bar_chart' },
       ],
     },

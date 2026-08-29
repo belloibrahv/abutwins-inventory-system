@@ -38,6 +38,7 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
   '/customers': [...FULL_ACCESS, 'BRANCH_MANAGER', 'CASHIER', 'SALES_OFFICER', 'ACCOUNTANT'],
   '/suppliers': [...FULL_ACCESS, 'BRANCH_MANAGER', 'VAULT_MANAGER', 'ACCOUNTANT'],
   '/expenses': [...FULL_ACCESS, 'ACCOUNTANT', 'BRANCH_MANAGER'],
+  '/accounting': [...FULL_ACCESS, 'AUDITOR', 'ACCOUNTANT', 'BRANCH_MANAGER'],
   '/reports': [...FULL_ACCESS, 'AUDITOR', 'ACCOUNTANT', 'BRANCH_MANAGER'],
   '/branches': [...FULL_ACCESS, 'AUDITOR'],
   '/approvals': [...FULL_ACCESS, 'AUDITOR', 'BRANCH_MANAGER', 'ACCOUNTANT'],
