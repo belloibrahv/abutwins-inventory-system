@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { mockDevices } from '@/lib/mockData';
+import { enforceRateLimit } from '@/lib/apiGuard';
 
 export async function GET(request: Request) {
+  const limited = enforceRateLimit(request, 'imei-search');
+  if (limited) return limited;
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get('q') || searchParams.get('imei') || '').trim().toLowerCase();
   if (!q) {

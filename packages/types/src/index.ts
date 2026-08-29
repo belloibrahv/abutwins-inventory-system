@@ -1105,3 +1105,23 @@ export interface WhatsAppConfig {
   sendRepairComplete: boolean;
 }
 
+export interface PlatformSettings {
+  orgName: string;
+  currency: string;
+  timezone: string;
+  lowStockThreshold: number;
+  requireImeiValidation: boolean;
+  allowNegativeStock: boolean;
+  allowBelowMinPrice: boolean;
+  belowMinRequiresApproval: boolean;
+  defaultPaymentMethod: 'CASH' | 'POS' | 'TRANSFER' | 'CREDIT';
+  expenseThreshold: number;
+  refundThreshold: number;
+  adjustmentRequiresApproval: boolean;
+  lowStockNotif: boolean;
+  approvalNotif: boolean;
+  transferNotif: boolean;
+  debtOverdueNotif: boolean;
+  sessionTimeoutMinutes: number;
+}
+

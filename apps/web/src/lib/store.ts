@@ -30,6 +30,7 @@ import type {
   PurchaseReturn,
   DayClose,
   TillCount,
+  PlatformSettings,
 } from '@abutwins/types';
 import { paymentToCashAccount } from './whatsapp';
 import { makeApproval, makeNotification, newId } from './ops';
@@ -39,6 +40,33 @@ import { isValidLuhn, normalizeImei } from '@abutwins/validation';
 import { historyEntry, prependHistory } from './timeline';
 import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import { businessDateLagos, tillExpected } from './accounting';
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  orgName: 'Abu Twins Softskills Investment Ltd',
+  currency: 'NGN',
+  timezone: 'Africa/Lagos',
+  lowStockThreshold: 5,
+  requireImeiValidation: true,
+  allowNegativeStock: false,
+  allowBelowMinPrice: false,
+  belowMinRequiresApproval: true,
+  defaultPaymentMethod: 'TRANSFER',
+  expenseThreshold: 200000,
+  refundThreshold: 500000,
+  adjustmentRequiresApproval: true,
+  lowStockNotif: true,
+  approvalNotif: true,
+  transferNotif: true,
+  debtOverdueNotif: true,
+  sessionTimeoutMinutes: 30,
+};
+
+let hydrating = false;
+let writeBypass = false;
+
+export function setOpsHydrating(value: boolean): void {
+  hydrating = value;
+}
 import {
   mockDevices,
   mockProducts,
@@ -88,6 +116,8 @@ interface AppState {
   inventoryCounts: InventoryCount[];
   purchaseReturns: PurchaseReturn[];
   dayCloses: DayClose[];
+  settings: PlatformSettings;
+  currentRole: string;
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -95,6 +125,8 @@ interface AppState {
   setCurrentLocationId: (locationId: string) => void;
   setSearchOpen: (open: boolean) => void;
   setSearchQuery: (query: string) => void;
+  setCurrentRole: (role: string) => void;
+  updateSettings: (patch: Partial<PlatformSettings>) => void;
 
   // Domain Actions
   receiveDevices: (params: {
@@ -205,6 +237,8 @@ interface AppState {
     purchaseOrderRef?: string;
   }) => PurchaseReturn;
 
+  settlePurchaseReturn: (id: string) => void;
+
   closeTill: (params: {
     counted: TillCount;
     notes?: string;
@@ -257,7 +291,25 @@ interface AppState {
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set, get) => ({
+    (rawSet, get) => {
+      const set: typeof rawSet = (partial, replace) => {
+        if (hydrating || writeBypass) {
+          return rawSet(partial as never, replace as never);
+        }
+        if (get().currentRole === 'AUDITOR') {
+          const next =
+            typeof partial === 'function'
+              ? (partial as (state: AppState) => Partial<AppState>)(get())
+              : partial;
+          const keys = next && typeof next === 'object' ? Object.keys(next as object) : [];
+          const allowed = keys.every((key) =>
+            ['notifications', 'currentLocationId', 'isSearchOpen', 'searchQuery', 'currentRole'].includes(key)
+          );
+          if (!allowed) return;
+        }
+        return rawSet(partial as never, replace as never);
+      };
+      return {
   currentLocationId: 'loc-lag-wh',
   locations: mockLocations,
   products: mockProducts,
@@ -281,12 +333,16 @@ export const useAppStore = create<AppState>()(
   inventoryCounts: mockInventoryCounts,
   purchaseReturns: mockPurchaseReturns as PurchaseReturn[],
   dayCloses: [] as DayClose[],
+  settings: DEFAULT_PLATFORM_SETTINGS,
+  currentRole: '',
   isSearchOpen: false,
   searchQuery: '',
 
   setCurrentLocationId: (locationId: string) => set({ currentLocationId: locationId }),
   setSearchOpen: (open: boolean) => set({ isSearchOpen: open }),
   setSearchQuery: (query: string) => set({ searchQuery: query }),
+  setCurrentRole: (role: string) => set({ currentRole: role }),
+  updateSettings: (patch) => set((state) => ({ settings: { ...state.settings, ...patch } })),
 
   receiveDevices: ({ productId, imeis, condition, costPrice, sellingPrice, locationId }) => {
     const state = get();
@@ -301,7 +357,7 @@ export const useAppStore = create<AppState>()(
 
     imeis.forEach((raw) => {
       const imei = normalizeImei(raw);
-      if (!isValidLuhn(imei)) {
+      if (state.settings.requireImeiValidation && !isValidLuhn(imei)) {
         duplicates.push(imei);
         return;
       }
@@ -1511,6 +1567,8 @@ export const useAppStore = create<AppState>()(
   },
 
   respondToApproval: (id, status, notes) => {
+    writeBypass = true;
+    try {
     set((state) => {
       const target = state.approvals.find((a) => a.id === id);
       const approvals = state.approvals.map((a) =>
@@ -1671,6 +1729,9 @@ export const useAppStore = create<AppState>()(
         notifications: [notify, ...state.notifications],
       };
     });
+    } finally {
+      writeBypass = false;
+    }
   },
 
   createPurchaseReturn: ({
@@ -1743,6 +1804,19 @@ export const useAppStore = create<AppState>()(
     return record;
   },
 
+  settlePurchaseReturn: (id) => {
+    set((state) => {
+      const target = state.purchaseReturns.find((pr) => pr.id === id);
+      if (!target || target.status === 'CREDIT_ISSUED' || target.status === 'REFUNDED') return {};
+      const nextStatus = target.resolutionType === 'REFUND' ? 'REFUNDED' : 'CREDIT_ISSUED';
+      return {
+        purchaseReturns: state.purchaseReturns.map((pr) =>
+          pr.id === id ? { ...pr, status: nextStatus, updatedAt: new Date().toISOString() } : pr
+        ),
+      };
+    });
+  },
+
   closeTill: ({ counted, notes }) => {
     const state = get();
     const location = state.locations.find((l) => l.id === state.currentLocationId);
@@ -1810,7 +1884,9 @@ export const useAppStore = create<AppState>()(
 
   scanOverdueDebts: () => {
     const state = get();
-    const alerts = state.customers.filter((c) => (c.outstanding || 0) > 0);
+    const alerts = state.settings.debtOverdueNotif
+      ? state.customers.filter((c) => (c.outstanding || 0) > 0)
+      : [];
     const existing = new Set(
       state.notifications.filter((n) => n.type === 'OVERDUE_DEBT').map((n) => n.href)
     );
@@ -1844,7 +1920,8 @@ export const useAppStore = create<AppState>()(
   updateWhatsappConfig: (patch) => {
     set((state) => ({ whatsapp: { ...state.whatsapp, ...patch } }));
   },
-    }),
+    };
+    },
     {
       name: 'ateop-ops-v1',
       storage: createJSONStorage(() => dexieStateStorage),
@@ -1874,6 +1951,7 @@ export const useAppStore = create<AppState>()(
         inventoryCounts: state.inventoryCounts,
         purchaseReturns: state.purchaseReturns,
         dayCloses: state.dayCloses,
+        settings: state.settings,
       }),
       merge: (persisted, current) => {
         const saved = (persisted || {}) as Partial<AppState>;
@@ -1881,6 +1959,7 @@ export const useAppStore = create<AppState>()(
           ...current,
           ...saved,
           dayCloses: saved.dayCloses || current.dayCloses || [],
+          settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(saved.settings || {}) },
         };
       },
     }

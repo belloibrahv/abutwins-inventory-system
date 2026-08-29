@@ -3,19 +3,23 @@
 import React, { useState, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from 'next-auth/react';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, setOpsHydrating } from '@/lib/store';
 import { subscribeOpsChanges, broadcastOpsChange } from '@/lib/persist';
 
 function SessionLocationSync() {
   const { data: session } = useSession();
   const setCurrentLocationId = useAppStore((s) => s.setCurrentLocationId);
+  const setCurrentRole = useAppStore((s) => s.setCurrentRole);
 
   useEffect(() => {
     const locationId = session?.user?.locationId;
     if (locationId) {
       setCurrentLocationId(locationId);
     }
-  }, [session?.user?.locationId, setCurrentLocationId]);
+    if (session?.user?.role) {
+      setCurrentRole(session.user.role);
+    }
+  }, [session?.user?.locationId, session?.user?.role, setCurrentLocationId, setCurrentRole]);
 
   return null;
 }
@@ -25,13 +29,21 @@ function PersistGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let applyingRemote = false;
-    const unsubHydrate = useAppStore.persist.onFinishHydration(() => setReady(true));
-    void useAppStore.persist.rehydrate();
+    setOpsHydrating(true);
+    const unsubHydrate = useAppStore.persist.onFinishHydration(() => {
+      setOpsHydrating(false);
+      setReady(true);
+    });
+    void Promise.resolve(useAppStore.persist.rehydrate()).finally(() => {
+      setOpsHydrating(false);
+    });
     if (useAppStore.persist.hasHydrated()) setReady(true);
     const unsubRemote = subscribeOpsChanges(() => {
       applyingRemote = true;
+      setOpsHydrating(true);
       void Promise.resolve(useAppStore.persist.rehydrate()).finally(() => {
         applyingRemote = false;
+        setOpsHydrating(false);
       });
     });
     const unsubStore = useAppStore.subscribe(() => {

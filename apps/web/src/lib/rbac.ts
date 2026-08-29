@@ -56,6 +56,10 @@ export function canAccessRoute(role: string | undefined, href: string): boolean 
   return ROUTE_ROLES[match].includes(role as AppRole);
 }
 
+export function canWrite(role: string | undefined): boolean {
+  return Boolean(role) && role !== 'AUDITOR';
+}
+
 export function roleLabel(role: string | undefined): string {
   if (!role) return 'Staff';
   return role.replace(/_/g, ' ');

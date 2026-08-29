@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { mockReturns } from '@/lib/mockData';
+import { enforceRateLimit } from '@/lib/apiGuard';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const limited = enforceRateLimit(request, 'returns-get');
+  if (limited) return limited;
   return NextResponse.json({
     data: mockReturns,
     meta: { requestId: 'returns', total: mockReturns.length, timestamp: new Date().toISOString() },
@@ -9,6 +12,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, 'returns-post', 30);
+  if (limited) return limited;
   const body = await request.json().catch(() => null);
   if (!body?.salesOrderId || !body?.scannedImei) {
     return NextResponse.json({ error: 'salesOrderId and scannedImei are required' }, { status: 400 });

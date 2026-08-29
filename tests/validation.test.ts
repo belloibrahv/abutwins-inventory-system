@@ -1,6 +1,8 @@
 import { isValidLuhn, normalizeImei } from '../packages/validation/src/index.ts';
 import { digitsOnly, phonesMatch } from '../apps/web/src/lib/format.ts';
 import { journalTotals, swapJournalLines } from '../apps/web/src/lib/accounting.ts';
+import { canWrite } from '../apps/web/src/lib/rbac.ts';
+import { rateLimit } from '../apps/web/src/lib/rateLimit.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -94,6 +96,19 @@ const overpayTotals = journalTotals({
 if (!overpayTotals.balanced) throw new Error('Test 5.3 Failed: overpaid swap journal must balance');
 console.log('✓ Test 5: Double-entry swap journals stay in balance.');
 
+if (canWrite('AUDITOR')) throw new Error('Test 6.1 Failed: auditors must be view-only');
+if (!canWrite('CEO') || !canWrite('CASHIER') || !canWrite('ACCOUNTANT')) {
+  throw new Error('Test 6.2 Failed: operating roles must be able to write');
+}
+console.log('✓ Test 6: Auditor write lock.');
+
+const bucket = `test-${Date.now()}`;
+if (!rateLimit(bucket, 2, 60_000) || !rateLimit(bucket, 2, 60_000)) {
+  throw new Error('Test 7.1 Failed: first two hits must pass');
+}
+if (rateLimit(bucket, 2, 60_000)) throw new Error('Test 7.2 Failed: third hit must be limited');
+console.log('✓ Test 7: API rate limit window.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 5 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 7 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

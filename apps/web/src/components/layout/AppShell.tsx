@@ -5,8 +5,9 @@ import { usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { GlobalSearchModal } from '../search/GlobalSearchModal';
-import { useSession } from 'next-auth/react';
-import { canAccessRoute } from '@/lib/rbac';
+import { useSession, signOut } from 'next-auth/react';
+import { canAccessRoute, canWrite } from '@/lib/rbac';
+import { useAppStore } from '@/lib/store';
 
 const AUTH_PATHS = ['/auth/'];
 
@@ -28,10 +29,37 @@ function RouteGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function IdleTimeout() {
+  const minutes = useAppStore((s) => s.settings.sessionTimeoutMinutes);
+  const { status } = useSession();
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !minutes) return;
+    let timer = 0;
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void signOut({ callbackUrl: '/auth/login' });
+      }, minutes * 60 * 1000);
+    };
+    bump();
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown'];
+    events.forEach((event) => window.addEventListener(event, bump));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((event) => window.removeEventListener(event, bump));
+    };
+  }, [minutes, status]);
+
+  return null;
+}
+
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
+  const { data: session } = useSession();
   const [navOpen, setNavOpen] = useState(false);
   const isAuthPage = AUTH_PATHS.some((p) => pathname.startsWith(p));
+  const viewOnly = session?.user?.role ? !canWrite(session.user.role) : false;
 
   useEffect(() => {
     setNavOpen(false);
@@ -59,6 +87,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         Skip to main content
       </a>
       <Header onMenuClick={() => setNavOpen(true)} />
+      {viewOnly && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs font-bold text-amber-800">
+          Auditor view-only session — you can inspect records and approve requests, but cannot post sales, stock, or ledgers.
+        </div>
+      )}
+      <IdleTimeout />
       <div className="flex-1 flex overflow-hidden relative">
         {navOpen && (
           <button

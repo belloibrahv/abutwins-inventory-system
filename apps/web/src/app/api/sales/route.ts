@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { mockSalesOrders } from '@/lib/mockData';
 import { isValidLuhn, normalizeImei } from '@abutwins/validation';
+import { enforceRateLimit } from '@/lib/apiGuard';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const limited = enforceRateLimit(request, 'sales-get');
+  if (limited) return limited;
   return NextResponse.json({
     data: mockSalesOrders,
     meta: {
@@ -16,6 +19,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, 'sales-post', 30);
+  if (limited) return limited;
   const body = await request.json().catch(() => null);
   const items = Array.isArray(body?.items) ? body.items : [];
   if (!body?.customerName || !items.length) {

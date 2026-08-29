@@ -45,6 +45,14 @@ const DEMO_USERS: Record<
     organizationId: 'org-abutwins-01',
     locationId: 'loc-lag-wh',
   },
+  'accounts@abutwins.com': {
+    id: 'usr-005',
+    name: 'Ngozi Adeyemi',
+    email: 'accounts@abutwins.com',
+    role: 'ACCOUNTANT',
+    organizationId: 'org-abutwins-01',
+    locationId: 'loc-lag-wh',
+  },
 };
 
 export const { handlers, auth, signIn, signOut } = NextAuth({

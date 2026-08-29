@@ -2,6 +2,8 @@
 import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { isMfaEnabled, setMfaEnabled } from '@/lib/persist';
+import { downloadOpsBackup } from '@/lib/backup';
+import type { PlatformSettings } from '@abutwins/types';
 
 interface SettingEntry {
   key: string;
@@ -68,7 +70,7 @@ const SETTING_SECTIONS: SettingSection[] = [
     id: 'security', label: 'Access & MFA', icon: 'security',
     settings: [
       { key: 'mfaEnabled', label: 'Require email OTP at login (demo)', type: 'toggle', value: false },
-      { key: 'sessionTimeout', label: 'Idle session timeout (minutes)', type: 'number', value: '30' },
+      { key: 'sessionTimeoutMinutes', label: 'Idle session timeout (minutes)', type: 'number', value: '30' },
     ],
   },
 ];
@@ -77,7 +79,7 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('organization');
   const [saved, setSaved] = useState(false);
   const [mfaOn, setMfaOn] = useState(true);
-  const { whatsapp, updateWhatsappConfig } = useAppStore();
+  const { whatsapp, updateWhatsappConfig, settings, updateSettings } = useAppStore();
 
   useEffect(() => {
     setMfaOn(isMfaEnabled());
@@ -148,6 +150,17 @@ export default function SettingsPage() {
                     <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${mfaOn ? 'translate-x-6' : 'translate-x-0.5'}`} />
                   </button>
                 </div>
+                <div>
+                  <p className="text-sm font-semibold text-brand-charcoal mb-1">Idle session timeout (minutes)</p>
+                  <input
+                    type="number"
+                    min={0}
+                    className="md-input py-2 text-sm w-auto min-w-[150px]"
+                    value={settings.sessionTimeoutMinutes}
+                    onChange={(e) => updateSettings({ sessionTimeoutMinutes: Number(e.target.value) || 0 })}
+                  />
+                  <p className="text-[11px] text-brand-gray-400 mt-1">Set 0 to disable auto sign-out on idle warehouse tablets.</p>
+                </div>
               </div>
             ) : activeSection === 'whatsapp' ? (
               <div className="space-y-5">
@@ -189,29 +202,53 @@ export default function SettingsPage() {
                 ))}
               </div>
             ) : (
-              currentSection.settings.map((setting) => (
+              currentSection.settings.filter((s) => s.key !== 'mfaEnabled' && s.key !== 'sessionTimeoutMinutes').map((setting) => {
+              const live = settings[setting.key as keyof PlatformSettings];
+              const on = typeof live === 'boolean' ? live : Boolean(setting.value);
+              return (
               <div key={setting.key} className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-brand-charcoal">{setting.label}</p>
                 </div>
                 <div className="shrink-0">
                   {setting.type === 'toggle' ? (
-                    <button className={`relative inline-flex w-12 h-6 rounded-full transition-colors ${setting.value ? 'bg-brand-blue' : 'bg-brand-gray-300'}`}>
-                      <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${setting.value ? 'translate-x-6' : 'translate-x-0.5'}`} />
+                    <button
+                      type="button"
+                      onClick={() => updateSettings({ [setting.key]: !on } as Partial<PlatformSettings>)}
+                      className={`relative inline-flex w-12 h-6 rounded-full transition-colors ${on ? 'bg-brand-blue' : 'bg-brand-gray-300'}`}
+                    >
+                      <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-6' : 'translate-x-0.5'}`} />
                     </button>
                   ) : setting.type === 'select' ? (
-                    <select defaultValue={setting.value as string} className="md-input py-2 text-sm w-auto min-w-[150px]">
+                    <select
+                      value={String(live ?? setting.value)}
+                      onChange={(e) => updateSettings({ [setting.key]: e.target.value } as Partial<PlatformSettings>)}
+                      className="md-input py-2 text-sm w-auto min-w-[150px]"
+                    >
                       {(setting.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
                     </select>
                   ) : (
-                    <input type={setting.type} defaultValue={setting.value as string} className="md-input py-2 text-sm w-auto min-w-[150px]" />
+                    <input
+                      type={setting.type}
+                      value={String(live ?? setting.value)}
+                      onChange={(e) =>
+                        updateSettings({
+                          [setting.key]: setting.type === 'number' ? Number(e.target.value) || 0 : e.target.value,
+                        } as Partial<PlatformSettings>)
+                      }
+                      className="md-input py-2 text-sm w-auto min-w-[150px]"
+                    />
                   )}
                 </div>
               </div>
-            )))}
+            );}))}
           </div>
 
-          <div className="flex justify-end pt-4 border-t border-brand-gray-100">
+          <div className="flex justify-between pt-4 border-t border-brand-gray-100">
+            <button type="button" onClick={downloadOpsBackup} className="md-btn-tonal text-xs">
+              <span className="material-symbols-rounded text-lg">download</span>
+              Export ops backup
+            </button>
             <button onClick={handleSave} className="md-btn-primary">
               <span className="material-symbols-rounded text-lg">save</span>
               Save Changes

@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { mockDeviceHistories, mockDevices } from '@/lib/mockData';
 import { normalizeImei } from '@abutwins/validation';
+import { enforceRateLimit } from '@/lib/apiGuard';
 
-export async function GET(_request: Request, context: { params: Promise<{ imei: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ imei: string }> }) {
+  const limited = enforceRateLimit(request, 'imei-lookup');
+  if (limited) return limited;
   const { imei } = await context.params;
   const clean = normalizeImei(imei);
   const device = mockDevices.find((d) => d.imei1 === clean || d.imei2 === clean);

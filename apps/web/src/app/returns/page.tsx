@@ -21,7 +21,7 @@ import { useAppStore } from '@/lib/store';
 import type { DeviceCondition, ReturnDispositionType } from '@abutwins/types';
 
 export default function ReturnsPage() {
-  const { returns, salesOrders, processReturn, devices, suppliers, purchaseReturns, createPurchaseReturn } = useAppStore();
+  const { returns, salesOrders, processReturn, devices, suppliers, purchaseReturns, createPurchaseReturn, settlePurchaseReturn } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'CUSTOMER_RMA' | 'PURCHASE_RETURNS'>('CUSTOMER_RMA');
 
@@ -261,6 +261,15 @@ export default function ReturnsPage() {
                     {pr.status}
                   </span>
                 </div>
+                {(pr.status === 'DISPATCHED' || pr.status === 'ACCEPTED_BY_SUPPLIER') && (
+                  <button
+                    type="button"
+                    className="md-btn-tonal text-xs py-1.5 px-3"
+                    onClick={() => settlePurchaseReturn(pr.id)}
+                  >
+                    Record {pr.resolutionType === 'REFUND' ? 'refund' : 'credit note'}
+                  </button>
+                )}
 
                 <div className="p-3 rounded-xl bg-brand-gray-50 border border-brand-gray-200 text-xs space-y-2">
                   <div className="flex items-center justify-between">

@@ -19,6 +19,7 @@ const DEMO_ACCOUNTS = [
   { role: 'Branch Manager', email: 'manager@abutwins.com', color: 'bg-emerald-600' },
   { role: 'Cashier', email: 'cashier@abutwins.com', color: 'bg-violet-600' },
   { role: 'Auditor', email: 'auditor@abutwins.com', color: 'bg-amber-600' },
+  { role: 'Accountant', email: 'accounts@abutwins.com', color: 'bg-pink-600' },
 ];
 
 export function LoginForm() {
