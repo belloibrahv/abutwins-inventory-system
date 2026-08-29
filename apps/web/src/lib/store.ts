@@ -2009,7 +2009,16 @@ export const useAppStore = create<AppState>()(
       name: 'ateop-ops-v1',
       storage: createJSONStorage(() => dexieStateStorage),
       skipHydration: true,
-      version: 1,
+      version: 2,
+      migrate: (persisted) => {
+        const saved = (persisted || {}) as Record<string, unknown>;
+        return {
+          ...saved,
+          devices: Array.isArray(saved.devices) ? saved.devices : [],
+          salesOrders: Array.isArray(saved.salesOrders) ? saved.salesOrders : [],
+          dayCloses: Array.isArray(saved.dayCloses) ? saved.dayCloses : [],
+        };
+      },
       partialize: (state) => ({
         currentLocationId: state.currentLocationId,
         locations: state.locations,

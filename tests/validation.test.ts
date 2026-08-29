@@ -11,6 +11,8 @@ import {
 } from '../apps/web/src/lib/policy.ts';
 import { parseOpsBackup } from '../apps/web/src/lib/backupSchema.ts';
 import { conflictResolutionPatch } from '../apps/web/src/lib/syncResolve.ts';
+import { inspectLedger } from '../apps/web/src/lib/ledgerIntegrity.ts';
+import { isPersistedOpsEnvelope } from '../apps/web/src/lib/persistEnvelope.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -178,6 +180,33 @@ if (override.operationStatus !== 'SYNCED') {
 }
 console.log('✓ Test 10: Camera IMEI extract and conflict resolution.');
 
+const dup = inspectLedger({
+  devices: [
+    { id: 'a', imei1: '356938112049185', status: 'AVAILABLE' },
+    { id: 'b', imei1: '356938112049185', status: 'AT_STORE' },
+  ],
+  salesOrders: [],
+});
+if (!dup.some((i) => i.code === 'DUPLICATE_IMEI')) throw new Error('Test 11.1 Failed: duplicate IMEI');
+const drift = inspectLedger({
+  devices: [{ id: 'a', imei1: '356938112049185', status: 'AVAILABLE' }],
+  salesOrders: [{ id: 's', referenceNumber: 'SO-1', items: [{ deviceId: 'a' }] }],
+});
+if (!drift.some((i) => i.code === 'SALE_STATUS_DRIFT')) throw new Error('Test 11.2 Failed: sold-still-available');
+const missing = inspectLedger({
+  devices: [],
+  salesOrders: [{ id: 's', referenceNumber: 'SO-1', items: [{ deviceId: 'gone' }] }],
+});
+if (!missing.some((i) => i.code === 'MISSING_SALE_DEVICE')) throw new Error('Test 11.3 Failed: missing device');
+if (inspectLedger({ devices: [{ id: 'a', imei1: '356938112049185', status: 'SOLD' }], salesOrders: [{ id: 's', referenceNumber: 'SO-1', items: [{ deviceId: 'a' }] }] }).length) {
+  throw new Error('Test 11.4 Failed: consistent sold ledger must be clean');
+}
+if (!isPersistedOpsEnvelope('{"state":{"devices":[]},"version":2}')) throw new Error('Test 11.5 Failed: valid envelope');
+if (isPersistedOpsEnvelope('{not json') || isPersistedOpsEnvelope('{"foo":1}')) {
+  throw new Error('Test 11.6 Failed: corrupt persist must be rejected');
+}
+console.log('✓ Test 11: Ledger integrity and persist envelope.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 10 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 11 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

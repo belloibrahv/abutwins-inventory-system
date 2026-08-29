@@ -12,6 +12,6 @@ export default auth;
 
 export const config = {
   matcher: [
-    '/((?!api/health|api/auth|api/imei|api/inventory|api/sales|api/returns|api/swaps|api/reports|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    '/((?!api/health|api/auth|api/imei|api/inventory|api/sales|api/returns|api/swaps|api/reports|sw\\.js|manifest\\.json|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };

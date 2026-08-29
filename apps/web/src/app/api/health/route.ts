@@ -5,5 +5,7 @@ export async function GET() {
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'abutwins-web',
+    persist: 'indexeddb',
+    backup: 'ops-json',
   });
 }

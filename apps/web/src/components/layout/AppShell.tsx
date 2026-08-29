@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { GlobalSearchModal } from '../search/GlobalSearchModal';
+import { OpsErrorBoundary } from '../common/OpsErrorBoundary';
+import { DurabilityBanner } from '../common/DurabilityBanner';
 import { useSession, signOut } from 'next-auth/react';
 import { canAccessRoute, canWrite } from '@/lib/rbac';
 import { useAppStore } from '@/lib/store';
@@ -92,6 +94,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           Auditor view-only session — you can inspect records and approve requests, but cannot post sales, stock, or ledgers.
         </div>
       )}
+      <DurabilityBanner />
       <IdleTimeout />
       <div className="flex-1 flex overflow-hidden relative">
         {navOpen && (
@@ -104,7 +107,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
         <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
         <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto animate-md-fade-in min-w-0">
-          <RouteGuard>{children}</RouteGuard>
+          <OpsErrorBoundary>
+            <RouteGuard>{children}</RouteGuard>
+          </OpsErrorBoundary>
         </main>
       </div>
       <GlobalSearchModal />

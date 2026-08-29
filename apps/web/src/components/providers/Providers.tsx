@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from 'next-auth/react';
 import { useAppStore, setOpsHydrating } from '@/lib/store';
 import { subscribeOpsChanges, broadcastOpsChange } from '@/lib/persist';
+import { inspectLedger } from '@/lib/ledgerIntegrity';
+import { makeNotification } from '@/lib/ops';
 
 function SessionLocationSync() {
   const { data: session } = useSession();
@@ -29,15 +31,28 @@ function PersistGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let applyingRemote = false;
-    setOpsHydrating(true);
-    const unsubHydrate = useAppStore.persist.onFinishHydration(() => {
+    let settled = false;
+    const markReady = () => {
+      if (settled) return;
+      settled = true;
       setOpsHydrating(false);
       setReady(true);
+    };
+    setOpsHydrating(true);
+    const failOpen = window.setTimeout(markReady, 4000);
+    const unsubHydrate = useAppStore.persist.onFinishHydration(() => {
+      window.clearTimeout(failOpen);
+      markReady();
     });
-    void Promise.resolve(useAppStore.persist.rehydrate()).finally(() => {
-      setOpsHydrating(false);
-    });
-    if (useAppStore.persist.hasHydrated()) setReady(true);
+    void Promise.resolve(useAppStore.persist.rehydrate())
+      .catch((error) => {
+        console.error('ATEOP rehydrate failed', error);
+      })
+      .finally(() => {
+        window.clearTimeout(failOpen);
+        markReady();
+      });
+    if (useAppStore.persist.hasHydrated()) markReady();
     const unsubRemote = subscribeOpsChanges(() => {
       applyingRemote = true;
       setOpsHydrating(true);
@@ -51,6 +66,7 @@ function PersistGate({ children }: { children: React.ReactNode }) {
       broadcastOpsChange();
     });
     return () => {
+      window.clearTimeout(failOpen);
       unsubHydrate();
       unsubRemote();
       unsubStore();
@@ -60,6 +76,26 @@ function PersistGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     useAppStore.getState().scanOverdueDebts();
+    const state = useAppStore.getState();
+    const issues = inspectLedger({ devices: state.devices, salesOrders: state.salesOrders });
+    if (!issues.length) return;
+    const existing = new Set(
+      state.notifications.filter((n) => n.title === 'Ledger integrity check').map((n) => n.body)
+    );
+    const fresh = issues
+      .filter((issue) => !existing.has(issue.message))
+      .map((issue) =>
+        makeNotification({
+          type: 'SYSTEM',
+          title: 'Ledger integrity check',
+          body: issue.message,
+          icon: 'verified_user',
+          href: issue.code === 'DUPLICATE_IMEI' ? '/devices' : '/sales',
+        })
+      );
+    if (fresh.length) {
+      useAppStore.setState({ notifications: [...fresh, ...state.notifications] });
+    }
   }, [ready]);
 
   if (!ready) {
@@ -89,6 +125,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       })
   );
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') return;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker.register('/sw.js').catch((error) => {
+      console.error('ATEOP service worker failed', error);
+    });
+  }, []);
 
   return (
     <SessionProvider refetchOnWindowFocus={false}>

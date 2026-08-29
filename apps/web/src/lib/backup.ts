@@ -1,5 +1,6 @@
 import { useAppStore } from './store';
 import { parseOpsBackup, type OpsBackupPayload } from './backupSchema';
+import { markOpsBackupExported } from './persist';
 
 export type { OpsBackupPayload };
 
@@ -38,6 +39,7 @@ export function downloadOpsBackup(): void {
   a.download = `ateop-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
+  markOpsBackupExported(payload.exportedAt);
 }
 
 export async function restoreOpsBackup(file: File): Promise<{ error?: string }> {

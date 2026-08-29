@@ -1,26 +1,45 @@
 import type { StateStorage } from 'zustand/middleware';
 import { offlineDb } from '@/offline/db';
+import { isPersistedOpsEnvelope } from './persistEnvelope';
 
-export const dexieStateStorage: StateStorage = {
-  getItem: async (name) => {
-    if (typeof window === 'undefined') return null;
-    const row = await offlineDb.appState.get(name);
-    return row?.value ?? null;
-  },
-  setItem: async (name, value) => {
-    if (typeof window === 'undefined') return;
-    await offlineDb.appState.put({ id: name, value });
-  },
-  removeItem: async (name) => {
-    if (typeof window === 'undefined') return;
-    await offlineDb.appState.delete(name);
-  },
-};
+export { isPersistedOpsEnvelope } from './persistEnvelope';
 
 export const MFA_STORAGE_KEY = 'ateop-mfa-enabled';
 export const MFA_DEMO_OTP = '202626';
 export const OPS_CHANNEL = 'ateop-ops-sync';
+export const LAST_BACKUP_KEY = 'ateop-last-backup-at';
+export const LAST_BACKUP_WARN_MS = 24 * 60 * 60 * 1000;
 const TAB_ID = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tab-${Date.now()}`;
+
+export const dexieStateStorage: StateStorage = {
+  getItem: async (name) => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const row = await offlineDb.appState.get(name);
+      const value = row?.value ?? null;
+      if (!value || !isPersistedOpsEnvelope(value)) return null;
+      return value;
+    } catch {
+      return null;
+    }
+  },
+  setItem: async (name, value) => {
+    if (typeof window === 'undefined') return;
+    try {
+      await offlineDb.appState.put({ id: name, value });
+    } catch (error) {
+      console.error('ATEOP persist write failed', error);
+    }
+  },
+  removeItem: async (name) => {
+    if (typeof window === 'undefined') return;
+    try {
+      await offlineDb.appState.delete(name);
+    } catch {
+      /* ignore */
+    }
+  },
+};
 
 export function isMfaEnabled(): boolean {
   if (typeof window === 'undefined') return true;
@@ -30,6 +49,20 @@ export function isMfaEnabled(): boolean {
 export function setMfaEnabled(enabled: boolean): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(MFA_STORAGE_KEY, enabled ? 'on' : 'off');
+}
+
+export function markOpsBackupExported(at = new Date().toISOString()): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem(LAST_BACKUP_KEY, at);
+}
+
+export function backupAgeMs(now = Date.now()): number | null {
+  if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(LAST_BACKUP_KEY);
+  if (!raw) return null;
+  const then = new Date(raw).getTime();
+  if (Number.isNaN(then)) return null;
+  return now - then;
 }
 
 export function broadcastOpsChange(): void {
