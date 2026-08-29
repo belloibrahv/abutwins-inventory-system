@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import type { DeviceCondition, ReturnDispositionType } from '@abutwins/types';
+import { ImeiScanButton } from '@/components/common/ImeiScanButton';
+import { extractImeiFromScan, normalizeImei } from '@abutwins/validation';
 
 export default function ReturnsPage() {
   const { returns, salesOrders, processReturn, devices, suppliers, purchaseReturns, createPurchaseReturn, settlePurchaseReturn } = useAppStore();
@@ -332,16 +334,21 @@ export default function ReturnsPage() {
                 <label className="block font-bold text-brand-charcoal mb-1">
                   Physically Scanned Return IMEI *
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Scan or enter returned IMEI"
-                  value={scannedImei}
-                  onChange={(e) => setScannedImei(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-xl border font-mono ${
-                    isMismatch ? 'border-red-500 bg-red-50 text-red-900' : 'border-brand-gray-300'
-                  }`}
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Scan or enter returned IMEI"
+                    value={scannedImei}
+                    onChange={(e) => setScannedImei(e.target.value)}
+                    className={`flex-1 px-3 py-2 rounded-xl border font-mono ${
+                      isMismatch ? 'border-red-500 bg-red-50 text-red-900' : 'border-brand-gray-300'
+                    }`}
+                  />
+                  <ImeiScanButton
+                    onScan={(imei) => setScannedImei(extractImeiFromScan(imei) || normalizeImei(imei))}
+                  />
+                </div>
                 {isMismatch && (
                   <p className="text-[11px] text-red-600 font-bold mt-1">
                     ⚠ IMEI MISMATCH: Expected {expectedImei}, but scanned {scannedImei}. Supervisor override required.

@@ -27,8 +27,10 @@ export default function SyncPage() {
     lastSyncTime,
     triggerSync,
     toggleSimulatedOffline,
+    resolveConflict,
   } = useOfflineSync();
 
+  const pendingConflicts = conflicts.filter((c) => c.resolutionStatus === 'PENDING_REVIEW');
   const { currentLocationId } = useAppStore();
 
   const [testImei, setTestImei] = useState('356938112049999');
@@ -119,12 +121,12 @@ export default function SyncPage() {
       </div>
 
       {/* Conflicts Studio (If any) */}
-      {conflicts.length > 0 && (
+      {pendingConflicts.length > 0 && (
         <div className="bg-red-50/70 rounded-2xl border border-red-200 p-6 space-y-4 shadow-card animate-in fade-in">
           <div className="flex items-center gap-2 text-red-800">
             <ShieldAlert className="w-5 h-5 text-red-600 shrink-0" />
             <h2 className="text-base font-extrabold font-heading">
-              Action Required: Detected Synchronization Conflicts ({conflicts.length})
+              Action Required: Detected Synchronization Conflicts ({pendingConflicts.length})
             </h2>
           </div>
           <p className="text-xs text-red-700">
@@ -132,7 +134,7 @@ export default function SyncPage() {
           </p>
 
           <div className="space-y-3">
-            {conflicts.map((c, idx) => (
+            {pendingConflicts.map((c, idx) => (
               <div
                 key={c.id || idx}
                 className="bg-white p-4 rounded-xl border border-red-200 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs shadow-xs"
@@ -154,13 +156,13 @@ export default function SyncPage() {
 
                 <div className="flex gap-2 shrink-0">
                   <button
-                    onClick={() => alert('Server state retained. Local invalid transaction discarded.')}
+                    onClick={() => c.id != null && resolveConflict(c.id, 'ACCEPTED_SERVER')}
                     className="px-3.5 py-1.5 rounded-lg bg-brand-gray-100 text-brand-charcoal font-bold hover:bg-brand-gray-200"
                   >
                     Accept Server State
                   </button>
                   <button
-                    onClick={() => alert('Supervisor override logged to immutable audit ledger.')}
+                    onClick={() => c.id != null && resolveConflict(c.id, 'OVERRIDDEN_CLIENT')}
                     className="px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-bold hover:bg-red-700"
                   >
                     Supervisor Override

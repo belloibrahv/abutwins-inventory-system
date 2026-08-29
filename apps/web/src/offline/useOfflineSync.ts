@@ -3,8 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { offlineDb } from './db';
-import { getPendingOperations, markOperationSynced, markOperationConflict } from './sync-engine';
+import { getPendingOperations, markOperationSynced, markOperationConflict, applyConflictResolution } from './sync-engine';
 import type { OfflineOperation } from '@abutwins/types';
+import type { ConflictResolution } from '@/lib/syncResolve';
 
 export function useOfflineSync() {
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -111,6 +112,10 @@ export function useOfflineSync() {
     setIsOnline((prev) => !prev);
   };
 
+  const resolveConflict = useCallback(async (conflictId: number, resolution: ConflictResolution) => {
+    await applyConflictResolution(conflictId, resolution);
+  }, []);
+
   return {
     isOnline,
     isSyncing,
@@ -121,5 +126,6 @@ export function useOfflineSync() {
     lastSyncTime,
     triggerSync,
     toggleSimulatedOffline,
+    resolveConflict,
   };
 }

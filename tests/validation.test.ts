@@ -1,4 +1,4 @@
-import { isValidLuhn, normalizeImei } from '../packages/validation/src/index.ts';
+import { isValidLuhn, normalizeImei, extractImeiFromScan } from '../packages/validation/src/index.ts';
 import { digitsOnly, phonesMatch } from '../apps/web/src/lib/format.ts';
 import { journalTotals, swapJournalLines } from '../apps/web/src/lib/accounting.ts';
 import { canWrite } from '../apps/web/src/lib/rbac.ts';
@@ -10,6 +10,7 @@ import {
   stockAging,
 } from '../apps/web/src/lib/policy.ts';
 import { parseOpsBackup } from '../apps/web/src/lib/backupSchema.ts';
+import { conflictResolutionPatch } from '../apps/web/src/lib/syncResolve.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -158,6 +159,25 @@ if (!parseOpsBackup({ organization: 'org-abutwins-01' }).error) throw new Error(
 if (!parseOpsBackup('nope').error) throw new Error('Test 9.4 Failed: non-object backup');
 console.log('✓ Test 9: Ops backup restore schema.');
 
+if (extractImeiFromScan('IMEI:356938112049185') !== '356938112049185') {
+  throw new Error('Test 10.1 Failed: QR payload must yield IMEI');
+}
+if (extractImeiFromScan(' 356-93811-2049185 ') !== '356938112049185') {
+  throw new Error('Test 10.2 Failed: formatted IMEI scan');
+}
+if (extractImeiFromScan('not-an-imei')) {
+  throw new Error('Test 10.3 Failed: garbage scan must return null');
+}
+const accept = conflictResolutionPatch('ACCEPTED_SERVER');
+if (accept.operationStatus !== 'FAILED' || accept.resolutionStatus !== 'ACCEPTED_SERVER') {
+  throw new Error('Test 10.4 Failed: accept server must discard local op');
+}
+const override = conflictResolutionPatch('OVERRIDDEN_CLIENT');
+if (override.operationStatus !== 'SYNCED') {
+  throw new Error('Test 10.5 Failed: supervisor override must keep client write');
+}
+console.log('✓ Test 10: Camera IMEI extract and conflict resolution.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 9 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 10 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

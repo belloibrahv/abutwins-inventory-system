@@ -13,8 +13,9 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
-import { isValidLuhn, normalizeImei } from '@abutwins/validation';
+import { isValidLuhn, normalizeImei, extractImeiFromScan } from '@abutwins/validation';
 import type { DeviceCondition } from '@abutwins/types';
+import { ImeiScanButton } from '@/components/common/ImeiScanButton';
 
 export default function ReceivingPage() {
   const { products, locations, currentLocationId, receiveDevices, devices } = useAppStore();
@@ -30,12 +31,13 @@ export default function ReceivingPage() {
   const selectedProduct = products.find((p) => p.id === selectedProductId);
 
   // Handle adding IMEI to batch list
-  const handleAddImei = (e?: React.FormEvent) => {
+  const handleAddImei = (e?: React.FormEvent, rawImei?: string) => {
     if (e) e.preventDefault();
     setScanError(null);
     setSuccessMessage(null);
 
-    const clean = normalizeImei(currentInputImei);
+    const extracted = extractImeiFromScan(rawImei ?? currentInputImei);
+    const clean = extracted || normalizeImei(rawImei ?? currentInputImei);
 
     if (!clean) return;
 
@@ -220,6 +222,7 @@ export default function ReceivingPage() {
                 placeholder="Scan or type IMEI (e.g. 356938112049182)..."
                 className="flex-1 px-4 py-3 bg-brand-gray-50 rounded-xl border border-brand-gray-300 font-mono text-sm font-bold text-brand-charcoal focus:bg-white focus:outline-none focus:border-brand-blue transition-all"
               />
+              <ImeiScanButton onScan={(imei) => handleAddImei(undefined, imei)} />
               <button
                 type="submit"
                 className="px-6 py-3 bg-brand-blue hover:bg-brand-blue-hover text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 shadow-sm"

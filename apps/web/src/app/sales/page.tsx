@@ -22,6 +22,8 @@ import { useAppStore } from '@/lib/store';
 import type { Device, SalesOrder } from '@abutwins/types';
 import { ReceiptModal, ReceiptData } from '@/components/common/ReceiptModal';
 import { formatNaira, phonesMatch } from '@/lib/format';
+import { ImeiScanButton } from '@/components/common/ImeiScanButton';
+import { extractImeiFromScan, normalizeImei } from '@abutwins/validation';
 
 interface CartItem extends Device {
   customPrice?: number;
@@ -62,10 +64,11 @@ export default function SalesPage() {
       !cartDevices.some((c) => c.id === d.id)
   );
 
-  const handleScanDevice = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleScanDevice = (e?: React.FormEvent, rawImei?: string) => {
+    if (e) e.preventDefault();
     setErrorMessage(null);
-    const clean = scanImeiInput.trim();
+    const extracted = extractImeiFromScan(rawImei ?? scanImeiInput);
+    const clean = extracted || normalizeImei(rawImei ?? scanImeiInput);
     if (!clean) return;
 
     const matched = devices.find((d) => d.imei1 === clean || d.imei2 === clean);
@@ -301,6 +304,7 @@ export default function SalesPage() {
                 placeholder="Scan IMEI to allocate device to sale..."
                 className="flex-1 px-4 py-3 bg-brand-gray-50 rounded-xl border border-brand-gray-300 font-mono text-sm font-bold text-brand-charcoal focus:outline-none focus:border-brand-blue"
               />
+              <ImeiScanButton onScan={(imei) => handleScanDevice(undefined, imei)} />
               <button
                 type="submit"
                 className="px-6 py-3 bg-brand-blue hover:bg-brand-blue-hover text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 shrink-0"

@@ -38,6 +38,22 @@ export function normalizeImei(imei: string): string {
   return imei.replace(/[\s\-_]/g, '').trim();
 }
 
+/**
+ * Pull a Luhn-valid IMEI out of scanner/QR payloads (labels, GS1, "IMEI:…").
+ */
+export function extractImeiFromScan(raw: string): string | null {
+  const compact = normalizeImei(raw);
+  if (isValidLuhn(compact)) return compact.replace(/\D/g, '');
+  const digits = compact.replace(/\D/g, '');
+  for (const len of [15, 14, 16]) {
+    for (let i = 0; i <= digits.length - len; i++) {
+      const slice = digits.slice(i, i + len);
+      if (isValidLuhn(slice)) return slice;
+    }
+  }
+  return null;
+}
+
 // ----------------------------------------------------
 // Zod Schemas
 // ----------------------------------------------------

@@ -16,43 +16,64 @@ import { useSession } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
 import { useOfflineSync } from '@/offline/useOfflineSync';
 import { formatNaira } from '@/lib/format';
-import {
-  mockFinancialSummary,
-  mockCustomerDueBalances,
-  mockSupplierDueBalances,
-} from '@/lib/mockData';
 import { canAccessRoute } from '@/lib/rbac';
+import { livePnL } from '@/lib/accounting';
 
 export default function DashboardPage() {
   const { data: session, status } = useSession();
-  const { devices, returns, repairs, auditEvents, currentLocationId, locations, salesOrders, expenses, customers, suppliers, swaps } =
-    useAppStore();
+  const {
+    devices,
+    returns,
+    auditEvents,
+    currentLocationId,
+    locations,
+    salesOrders,
+    expenses,
+    customers,
+    suppliers,
+    swaps,
+    purchaseOrders,
+    purchaseReturns,
+    cashMovements,
+  } = useAppStore();
   const { isOnline, pendingCount, conflictCount } = useOfflineSync();
 
   const currentLocation = locations.find((l) => l.id === currentLocationId);
   const role = session?.user?.role;
   const locationDevices = devices.filter((d) => d.currentLocationId === currentLocationId);
 
-  const totalValuation = locationDevices.reduce((sum, d) => sum + d.costPrice, 0);
+  const pnl = livePnL({
+    sales: salesOrders,
+    returns,
+    expenses,
+    devices,
+    purchaseOrders,
+    purchaseReturns,
+    swaps,
+    customers,
+    suppliers,
+    cashMovements,
+    period: 'MONTHLY',
+  });
+
+  const totalValuation = locationDevices
+    .filter((d) =>
+      ['AVAILABLE', 'AT_STORE', 'RESERVED', 'TRANSFER_PENDING', 'IN_TRANSIT', 'REFURBISHED'].includes(d.status)
+    )
+    .reduce((sum, d) => sum + d.costPrice, 0);
   const availableCount = locationDevices.filter((d) => d.status === 'AVAILABLE' || d.status === 'AT_STORE').length;
   const inTransitCount = devices.filter((d) => d.status === 'IN_TRANSIT').length;
   const repairingCount = devices.filter((d) => d.status === 'REPAIRING').length;
   const returnsCount = returns.filter((r) => r.status === 'INSPECTING' || r.status === 'REQUESTED').length;
 
-  const liveGross = salesOrders.reduce((sum, s) => sum + s.totalAmount, 0);
-  const liveExpenses = expenses.filter((e) => e.status === 'APPROVED').reduce((sum, e) => sum + e.amount, 0);
-  const liveAR = customers.reduce((sum, c) => sum + (c.outstanding || 0), 0);
-  const liveAP = suppliers.reduce((sum, s) => sum + (s.outstanding || 0), 0);
-  const liveSwapTopUp = swaps.reduce((sum, s) => sum + (s.amountPaid || 0), 0);
-
-  const fs = mockFinancialSummary;
-  const netSales = liveGross || (fs.netSalesAmount as number);
-  const downSales = fs.returnsAndDownSalesAmount as number;
-  const cogs = Math.round(netSales * 0.82);
-  const netProfit = netSales - cogs - (liveExpenses || (fs.totalExpensesAmount as number));
+  const netSales = pnl.netSales;
+  const downSales = pnl.returnsAmount;
+  const netProfit = pnl.netProfit;
   const profitMargin = netSales > 0 ? ((netProfit / netSales) * 100).toFixed(1) : '0';
-  const customerDebt = liveAR || mockCustomerDueBalances.reduce((sum, c) => sum + c.outstandingBalance, 0);
-  const supplierDebt = liveAP || mockSupplierDueBalances.reduce((sum, s) => sum + s.outstandingPayable, 0);
+  const customerDebt = pnl.customerDebt;
+  const supplierDebt = pnl.supplierDebt;
+  const liveSwapTopUp = pnl.swapTopUp;
+  const debtorCount = customers.filter((c) => (c.outstanding || 0) > 0).length;
 
   return (
     <div className="space-y-8">
@@ -115,7 +136,7 @@ export default function DashboardPage() {
             <div>
               <h2 className="text-sm font-bold text-brand-blue-dark">Monthly Financial & Operations Snapshot</h2>
               <p className="text-[11px] text-brand-gray-500">
-                August 2026 period · net sales after returns, plus customer and supplier ledgers.
+                Live monthly ledger · FIFO stock at {formatNaira(pnl.stockValue)} org-wide.
               </p>
             </div>
           </div>
@@ -142,14 +163,14 @@ export default function DashboardPage() {
 
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
             <span className="text-[10px] font-bold uppercase text-amber-800">Swap Deals Volume</span>
-            <p className="text-xl font-black text-amber-900 mt-0.5">{formatNaira(liveSwapTopUp || fs.totalSwapCashTopUps)}</p>
-            <span className="text-[10px] text-amber-700 font-semibold">{swaps.length || fs.totalSwapDealsCount} trade-in upgrades</span>
+            <p className="text-xl font-black text-amber-900 mt-0.5">{formatNaira(liveSwapTopUp)}</p>
+            <span className="text-[10px] text-amber-700 font-semibold">{swaps.length} trade-in upgrades</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
             <span className="text-[10px] font-bold uppercase text-rose-800">Customer Due Pay (A/R)</span>
             <p className="text-xl font-black text-rose-700 mt-0.5">{formatNaira(customerDebt)}</p>
-            <span className="text-[10px] text-rose-600 font-semibold">{customers.filter((c) => (c.outstanding || 0) > 0).length || mockCustomerDueBalances.length} outstanding debtors</span>
+            <span className="text-[10px] text-rose-600 font-semibold">{debtorCount} outstanding debtors</span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200">

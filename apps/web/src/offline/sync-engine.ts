@@ -1,5 +1,6 @@
 import { offlineDb } from './db';
 import type { OfflineOperation, OfflineOperationType, SyncStatus, Device, StockMovement } from '@abutwins/types';
+import { conflictResolutionPatch, type ConflictResolution } from '@/lib/syncResolve';
 
 // Sequence counter
 let localSequence = 0;
@@ -81,4 +82,23 @@ export async function markOperationConflict(
     detectedAt: new Date().toISOString(),
     resolutionStatus: 'PENDING_REVIEW',
   });
+}
+
+export async function applyConflictResolution(
+  conflictId: number,
+  resolution: ConflictResolution,
+  notes?: string
+): Promise<{ error?: string }> {
+  const row = await offlineDb.syncConflicts.get(conflictId);
+  if (!row) return { error: 'Conflict not found.' };
+  const patch = conflictResolutionPatch(resolution);
+  await offlineDb.syncConflicts.update(conflictId, {
+    resolutionStatus: patch.resolutionStatus,
+    notes: notes || patch.note,
+  });
+  await offlineDb.offlineQueue.update(row.operationId, {
+    syncStatus: patch.operationStatus,
+    lastErrorMessage: patch.note,
+  });
+  return {};
 }
