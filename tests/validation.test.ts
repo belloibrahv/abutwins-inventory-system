@@ -1,5 +1,6 @@
 import { isValidLuhn, normalizeImei } from '../packages/validation/src/index.ts';
 import { digitsOnly, phonesMatch } from '../apps/web/src/lib/format.ts';
+import { journalTotals, swapJournalLines } from '../apps/web/src/lib/accounting.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -54,6 +55,45 @@ if (phonesMatch('0803-456-7890', '0812-000-0000')) {
 }
 console.log('✓ Test 4: Phone matching for credit-ledger lookup.');
 
+const balancedSwap = {
+  outgoingDevicePrice: 1850000,
+  processingFee: 15000,
+  amountPaid: 465000,
+  tradeInValuation: 1400000,
+  outgoing: { costPrice: 1650000 },
+  paymentMethod: 'TRANSFER',
+};
+const balancedLines = swapJournalLines(balancedSwap as any);
+const balancedTotals = journalTotals({
+  id: 'j1',
+  date: '2026-08-29',
+  description: 'swap',
+  reference: 'SWP-1',
+  lines: balancedLines,
+});
+if (!balancedTotals.balanced) throw new Error('Test 5.1 Failed: fully paid swap journal must balance');
+
+const creditSwap = { ...balancedSwap, amountPaid: 0, paymentMethod: 'CREDIT' };
+const creditTotals = journalTotals({
+  id: 'j2',
+  date: '2026-08-29',
+  description: 'swap-credit',
+  reference: 'SWP-2',
+  lines: swapJournalLines(creditSwap as any),
+});
+if (!creditTotals.balanced) throw new Error('Test 5.2 Failed: credit swap journal must balance');
+
+const overpaySwap = { ...balancedSwap, amountPaid: 500000 };
+const overpayTotals = journalTotals({
+  id: 'j3',
+  date: '2026-08-29',
+  description: 'swap-over',
+  reference: 'SWP-3',
+  lines: swapJournalLines(overpaySwap as any),
+});
+if (!overpayTotals.balanced) throw new Error('Test 5.3 Failed: overpaid swap journal must balance');
+console.log('✓ Test 5: Double-entry swap journals stay in balance.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 4 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 5 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

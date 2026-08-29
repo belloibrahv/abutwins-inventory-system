@@ -45,6 +45,11 @@ function PersistGate({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!ready) return;
+    useAppStore.getState().scanOverdueDebts();
+  }, [ready]);
+
   if (!ready) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-brand-gray-50">

@@ -5,8 +5,28 @@ import { usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { GlobalSearchModal } from '../search/GlobalSearchModal';
+import { useSession } from 'next-auth/react';
+import { canAccessRoute } from '@/lib/rbac';
 
 const AUTH_PATHS = ['/auth/'];
+
+function RouteGuard({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { data: session, status } = useSession();
+
+  if (status === 'loading') return <>{children}</>;
+  if (session?.user?.role && !canAccessRoute(session.user.role, pathname)) {
+    return (
+      <div className="max-w-lg mx-auto mt-16 md-surface p-8 text-center space-y-2">
+        <p className="text-sm font-black text-brand-charcoal">Access restricted</p>
+        <p className="text-xs text-brand-gray-500">
+          Your role ({session.user.role.replace(/_/g, ' ')}) cannot open this workspace. Ask an administrator if you need it.
+        </p>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const pathname = usePathname();
@@ -50,7 +70,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
         <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
         <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto animate-md-fade-in min-w-0">
-          {children}
+          <RouteGuard>{children}</RouteGuard>
         </main>
       </div>
       <GlobalSearchModal />

@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
+import { downloadCsv } from '@/lib/whatsapp';
 import type { Device, DeviceStatus, DeviceCondition } from '@abutwins/types';
 
 function DevicesContent() {
@@ -58,6 +59,38 @@ function DevicesContent() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="md-btn-tonal text-xs py-2 px-3"
+            onClick={() => {
+              const rows = devices.flatMap((device) => {
+                const history = deviceHistories[device.id] || [];
+                if (!history.length) {
+                  return [
+                    {
+                      imei: device.imei1,
+                      product: device.productName,
+                      event: 'REGISTERED',
+                      status: device.status,
+                      hub: device.currentLocationName,
+                      at: device.createdAt,
+                    },
+                  ];
+                }
+                return history.map((entry: { eventType?: string; toStatus?: string; toLocationName?: string; timestamp?: string }) => ({
+                  imei: device.imei1,
+                  product: device.productName,
+                  event: entry.eventType || '',
+                  status: entry.toStatus || device.status,
+                  hub: entry.toLocationName || device.currentLocationName,
+                  at: entry.timestamp || device.createdAt,
+                }));
+              });
+              downloadCsv('abutwins-imei-history.csv', rows);
+            }}
+          >
+            Export IMEI history
+          </button>
           <span className="px-3 py-1 rounded-full bg-brand-blue/10 text-brand-blue font-bold text-xs">
             {filteredDevices.length} Tracked Units
           </span>

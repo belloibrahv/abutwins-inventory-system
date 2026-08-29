@@ -28,6 +28,8 @@ import type {
   InventoryCount,
   LocationType,
   PurchaseReturn,
+  DayClose,
+  TillCount,
 } from '@abutwins/types';
 import { paymentToCashAccount } from './whatsapp';
 import { makeApproval, makeNotification, newId } from './ops';
@@ -36,6 +38,7 @@ import { dexieStateStorage } from './persist';
 import { isValidLuhn, normalizeImei } from '@abutwins/validation';
 import { historyEntry, prependHistory } from './timeline';
 import { enqueueOfflineOperation } from '@/offline/sync-engine';
+import { businessDateLagos, tillExpected } from './accounting';
 import {
   mockDevices,
   mockProducts,
@@ -84,6 +87,7 @@ interface AppState {
   goodsReceipts: GoodsReceipt[];
   inventoryCounts: InventoryCount[];
   purchaseReturns: PurchaseReturn[];
+  dayCloses: DayClose[];
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -201,6 +205,13 @@ interface AppState {
     purchaseOrderRef?: string;
   }) => PurchaseReturn;
 
+  closeTill: (params: {
+    counted: TillCount;
+    notes?: string;
+  }) => { close?: DayClose; error?: string };
+
+  scanOverdueDebts: () => void;
+
   addCustomer: (params: { name: string; phone: string; email?: string; address?: string }) => Customer;
   recordCustomerPayment: (customerId: string, amount: number) => void;
   addSupplier: (params: {
@@ -269,6 +280,7 @@ export const useAppStore = create<AppState>()(
   goodsReceipts: mockGoodsReceipts,
   inventoryCounts: mockInventoryCounts,
   purchaseReturns: mockPurchaseReturns as PurchaseReturn[],
+  dayCloses: [] as DayClose[],
   isSearchOpen: false,
   searchQuery: '',
 
@@ -1731,6 +1743,92 @@ export const useAppStore = create<AppState>()(
     return record;
   },
 
+  closeTill: ({ counted, notes }) => {
+    const state = get();
+    const location = state.locations.find((l) => l.id === state.currentLocationId);
+    if (!location) {
+      return { error: 'Active hub is not set.' };
+    }
+    const businessDate = businessDateLagos();
+    if (state.dayCloses.some((c) => c.locationId === location.id && c.businessDate === businessDate)) {
+      return { error: `Till for ${location.name} is already closed for ${businessDate}.` };
+    }
+    const expectedBal = tillExpected(state.cashMovements, location.id);
+    const expected: TillCount = {
+      CASH: expectedBal.CASH,
+      BANK: expectedBal.BANK,
+      POS: expectedBal.POS,
+      PETTY_CASH: expectedBal.PETTY_CASH,
+    };
+    const expectedTotal = expected.CASH + expected.BANK + expected.POS + expected.PETTY_CASH;
+    const countedTotal = counted.CASH + counted.BANK + counted.POS + counted.PETTY_CASH;
+    const variance = countedTotal - expectedTotal;
+    const record: DayClose = {
+      id: newId('dc'),
+      locationId: location.id,
+      locationName: location.name,
+      businessDate,
+      expected,
+      counted,
+      variance,
+      status: Math.abs(variance) < 1 ? 'CLOSED' : 'VARIANCE_PENDING',
+      notes,
+      closedByUserName: mockCurrentUser.name,
+      createdAt: new Date().toISOString(),
+    };
+    const approvals =
+      Math.abs(variance) >= 1
+        ? [
+            makeApproval({
+              type: 'CASH_VARIANCE',
+              subject: `Till variance ${location.name} ${businessDate}`,
+              description: `Counted ${countedTotal} vs expected ${expectedTotal} (variance ${variance}). ${notes || ''}`.trim(),
+              entityType: 'ADJUSTMENT',
+              entityId: record.id,
+              entityRef: record.id,
+              requestedByUserName: mockCurrentUser.name,
+              assignedToUserName: 'Alhaji Abubakar',
+              priority: Math.abs(variance) >= 50000 ? 'HIGH' : 'MEDIUM',
+            }),
+            ...state.approvals,
+          ]
+        : state.approvals;
+    const notify = makeNotification({
+      type: Math.abs(variance) >= 1 ? 'APPROVAL_REQUEST' : 'SYSTEM',
+      title: Math.abs(variance) >= 1 ? 'Till variance pending approval' : 'Till closed',
+      body: `${location.name} · ${businessDate} · variance ₦${Math.round(variance).toLocaleString()}`,
+      icon: 'account_balance_wallet',
+      href: '/accounting',
+    });
+    set({
+      dayCloses: [record, ...state.dayCloses],
+      approvals,
+      notifications: [notify, ...state.notifications],
+    });
+    return { close: record };
+  },
+
+  scanOverdueDebts: () => {
+    const state = get();
+    const alerts = state.customers.filter((c) => (c.outstanding || 0) > 0);
+    const existing = new Set(
+      state.notifications.filter((n) => n.type === 'OVERDUE_DEBT').map((n) => n.href)
+    );
+    const fresh = alerts
+      .filter((c) => !existing.has(`/customers?id=${c.id}`))
+      .map((c) =>
+        makeNotification({
+          type: 'OVERDUE_DEBT',
+          title: `Overdue: ${c.name}`,
+          body: `Outstanding ₦${Math.round(c.outstanding || 0).toLocaleString()} · ${c.phone}`,
+          icon: 'credit_card_off',
+          href: `/customers?id=${c.id}`,
+        })
+      );
+    if (!fresh.length) return;
+    set({ notifications: [...fresh, ...state.notifications] });
+  },
+
   markNotificationRead: (id) => {
     set((state) => ({
       notifications: state.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
@@ -1775,7 +1873,16 @@ export const useAppStore = create<AppState>()(
         goodsReceipts: state.goodsReceipts,
         inventoryCounts: state.inventoryCounts,
         purchaseReturns: state.purchaseReturns,
+        dayCloses: state.dayCloses,
       }),
+      merge: (persisted, current) => {
+        const saved = (persisted || {}) as Partial<AppState>;
+        return {
+          ...current,
+          ...saved,
+          dayCloses: saved.dayCloses || current.dayCloses || [],
+        };
+      },
     }
   )
 );

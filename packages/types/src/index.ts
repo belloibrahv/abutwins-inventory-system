@@ -992,7 +992,8 @@ export type ApprovalType =
   | 'EXPENSE_THRESHOLD'
   | 'LARGE_REFUND'
   | 'WRITE_OFF'
-  | 'TRANSFER';
+  | 'TRANSFER'
+  | 'CASH_VARIANCE';
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
 export type ApprovalPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -1078,6 +1079,22 @@ export interface JournalEntry {
   description: string;
   reference: string;
   lines: JournalLine[];
+}
+
+export type TillCount = Record<CashAccount, number>;
+
+export interface DayClose {
+  id: string;
+  locationId: string;
+  locationName: string;
+  businessDate: string;
+  expected: TillCount;
+  counted: TillCount;
+  variance: number;
+  status: 'CLOSED' | 'VARIANCE_PENDING';
+  notes?: string;
+  closedByUserName: string;
+  createdAt: string;
 }
 
 export interface WhatsAppConfig {

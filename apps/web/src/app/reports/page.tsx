@@ -15,33 +15,53 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { formatNaira } from '@/lib/format';
-import { cashBalances } from '@/lib/accounting';
+import { livePnL } from '@/lib/accounting';
 import { downloadCsv, whatsappUrl } from '@/lib/whatsapp';
-import { mockFinancialSummary } from '@/lib/mockData';
 
 export default function FinancialReportsPage() {
-  const { salesOrders, returns, swaps, expenses, customers, suppliers, cashMovements, devices, whatsapp } = useAppStore();
+  const {
+    salesOrders,
+    returns,
+    swaps,
+    expenses,
+    customers,
+    suppliers,
+    cashMovements,
+    devices,
+    whatsapp,
+    purchaseOrders,
+    purchaseReturns,
+  } = useAppStore();
   const [period, setPeriod] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY' | 'ALL_ROUNDER'>('MONTHLY');
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'DEBTORS_CREDITORS' | 'SWAPS_RETURNS' | 'EXPENSES' | 'BRANCH'>('OVERVIEW');
 
-  const multiplier = period === 'DAILY' ? 0.04 : period === 'WEEKLY' ? 0.25 : 1;
-  const liveSales = salesOrders.reduce((s, o) => s + o.totalAmount, 0);
-  const liveExpenses = expenses.filter((e) => e.status === 'APPROVED').reduce((s, e) => s + e.amount, 0);
-  const liveSwapTopUp = swaps.reduce((s, x) => s + x.amountPaid, 0);
-  const liveTradeIn = swaps.reduce((s, x) => s + x.tradeInValuation, 0);
-  const liveCustomerDebt = customers.reduce((s, c) => s + (c.outstanding || 0), 0);
-  const liveSupplierDebt = suppliers.reduce((s, x) => s + (x.outstanding || 0), 0);
-
-  const grossSales = Math.round(mockFinancialSummary.grossSalesAmount * multiplier) + (period === 'ALL_ROUNDER' ? liveSales : 0);
-  const downSalesReturns = Math.round(mockFinancialSummary.returnsAndDownSalesAmount * multiplier);
-  const netSales = grossSales - downSalesReturns;
-  const totalPurchases = Math.round(mockFinancialSummary.totalPurchasesAmount * multiplier);
-  const supplierReturns = Math.round(mockFinancialSummary.totalSupplierReturnsAmount * multiplier);
-  const totalExpenses = Math.max(Math.round(mockFinancialSummary.totalExpensesAmount * multiplier), liveExpenses);
-  const costOfGoods = Math.round(netSales * 0.82);
-  const grossProfit = netSales - costOfGoods;
-  const netProfit = grossProfit - totalExpenses;
-  const cash = cashBalances(cashMovements);
+  const pnl = livePnL({
+    sales: salesOrders,
+    returns,
+    expenses,
+    devices,
+    purchaseOrders,
+    purchaseReturns,
+    swaps,
+    customers,
+    suppliers,
+    cashMovements,
+    period,
+  });
+  const liveSwapTopUp = pnl.swapTopUp;
+  const liveTradeIn = pnl.tradeIn;
+  const liveCustomerDebt = pnl.customerDebt;
+  const liveSupplierDebt = pnl.supplierDebt;
+  const grossSales = pnl.grossSales;
+  const downSalesReturns = pnl.returnsAmount;
+  const netSales = pnl.netSales;
+  const totalPurchases = pnl.totalPurchases;
+  const supplierReturns = pnl.supplierReturns;
+  const totalExpenses = pnl.totalExpenses;
+  const costOfGoods = pnl.cogs;
+  const grossProfit = pnl.grossProfit;
+  const netProfit = pnl.netProfit;
+  const cash = pnl.cash;
 
   const expenseByCategory = useMemo(() => {
     const map: Record<string, number> = {};

@@ -49,9 +49,11 @@ export const ROUTE_ROLES: Record<string, AppRole[]> = {
 
 export function canAccessRoute(role: string | undefined, href: string): boolean {
   if (!role) return false;
-  const allowed = ROUTE_ROLES[href];
-  if (!allowed) return true;
-  return allowed.includes(role as AppRole);
+  const match = Object.keys(ROUTE_ROLES)
+    .sort((a, b) => b.length - a.length)
+    .find((key) => key === href || (key !== '/' && href.startsWith(key)));
+  if (!match) return FULL_ACCESS.includes(role as AppRole) || role === 'AUDITOR';
+  return ROUTE_ROLES[match].includes(role as AppRole);
 }
 
 export function roleLabel(role: string | undefined): string {
