@@ -1,4 +1,5 @@
 import { isValidLuhn, normalizeImei } from '../packages/validation/src/index.ts';
+import { digitsOnly, phonesMatch } from '../apps/web/src/lib/format.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -39,6 +40,20 @@ const secondRun = processOperation(idempotencyKey);
 if (!secondRun.isDuplicate) throw new Error('Test 3.2 Failed: Second run must be detected as idempotent duplicate');
 console.log('✓ Test 3: Sync Idempotency passed (Duplicate operations prevented without error).');
 
+if (digitsOnly('+234 803-456-7890') !== '2348034567890') {
+  throw new Error('Test 4.1 Failed: digitsOnly');
+}
+if (!phonesMatch('0803-456-7890', '08034567890')) {
+  throw new Error('Test 4.2 Failed: national numbers with formatting must match');
+}
+if (!phonesMatch('08034567890', '+2348034567890')) {
+  throw new Error('Test 4.3 Failed: local NG number must match E.164 suffix');
+}
+if (phonesMatch('0803-456-7890', '0812-000-0000')) {
+  throw new Error('Test 4.4 Failed: different numbers must not match');
+}
+console.log('✓ Test 4: Phone matching for credit-ledger lookup.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 3 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 4 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

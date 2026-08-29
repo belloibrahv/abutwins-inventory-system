@@ -27,12 +27,14 @@ import type {
   GoodsReceipt,
   InventoryCount,
   LocationType,
+  PurchaseReturn,
 } from '@abutwins/types';
 import { paymentToCashAccount } from './whatsapp';
 import { makeApproval, makeNotification, newId } from './ops';
 import { phonesMatch } from './format';
 import { dexieStateStorage } from './persist';
 import { isValidLuhn, normalizeImei } from '@abutwins/validation';
+import { historyEntry, prependHistory } from './timeline';
 import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import {
   mockDevices,
@@ -56,6 +58,7 @@ import {
   mockPurchaseOrders,
   mockGoodsReceipts,
   mockInventoryCounts,
+  mockPurchaseReturns,
 } from './mockData';
 
 interface AppState {
@@ -80,6 +83,7 @@ interface AppState {
   purchaseOrders: PurchaseOrder[];
   goodsReceipts: GoodsReceipt[];
   inventoryCounts: InventoryCount[];
+  purchaseReturns: PurchaseReturn[];
   isSearchOpen: boolean;
   searchQuery: string;
 
@@ -186,6 +190,17 @@ interface AppState {
     requestedByUserName: string;
   }) => void;
 
+  createPurchaseReturn: (params: {
+    supplierId: string;
+    supplierName: string;
+    deviceId: string;
+    returnReason: PurchaseReturn['items'][number]['returnReason'];
+    resolutionType: NonNullable<PurchaseReturn['resolutionType']>;
+    notes?: string;
+    purchaseOrderId?: string;
+    purchaseOrderRef?: string;
+  }) => PurchaseReturn;
+
   addCustomer: (params: { name: string; phone: string; email?: string; address?: string }) => Customer;
   recordCustomerPayment: (customerId: string, amount: number) => void;
   addSupplier: (params: {
@@ -253,6 +268,7 @@ export const useAppStore = create<AppState>()(
   purchaseOrders: mockPurchaseOrders,
   goodsReceipts: mockGoodsReceipts,
   inventoryCounts: mockInventoryCounts,
+  purchaseReturns: mockPurchaseReturns as PurchaseReturn[],
   isSearchOpen: false,
   searchQuery: '',
 
@@ -328,6 +344,20 @@ export const useAppStore = create<AppState>()(
     set({
       devices: [...newDevices, ...state.devices],
       auditEvents: [audit, ...state.auditEvents],
+      deviceHistories: newDevices.reduce(
+        (histories, device) =>
+          prependHistory(
+            histories,
+            device.id,
+            historyEntry(device.id, 'RECEIVED', 'AVAILABLE', {
+              toLocationId: location.id,
+              toLocationName: location.name,
+              referenceType: 'RECEIPT',
+              notes: 'Physical intake with Luhn validation',
+            })
+          ),
+        state.deviceHistories
+      ),
     });
 
     void enqueueOfflineOperation(
@@ -463,6 +493,22 @@ export const useAppStore = create<AppState>()(
     set({
       transfers: updatedTransfers,
       devices: updatedDevices,
+      deviceHistories: transfer.devices.reduce(
+        (histories, d) =>
+          scannedImeis.includes(d.imei1)
+            ? prependHistory(
+                histories,
+                d.deviceId,
+                historyEntry(d.deviceId, 'TRANSFERRED', 'AVAILABLE', {
+                  toLocationId: transfer.toLocationId,
+                  toLocationName: toLoc?.name,
+                  referenceType: 'TRANSFER',
+                  referenceCode: transfer.referenceNumber,
+                })
+              )
+            : histories,
+        state.deviceHistories
+      ),
     });
   },
 
@@ -599,6 +645,20 @@ export const useAppStore = create<AppState>()(
       auditEvents: [audit, ...state.auditEvents],
       customers,
       notifications: [...lowStockAlerts, ...state.notifications],
+      deviceHistories: deviceIds.reduce(
+        (histories, id) =>
+          prependHistory(
+            histories,
+            id,
+            historyEntry(id, 'SOLD', 'SOLD', {
+              toLocationName: location?.name,
+              referenceType: 'SALE',
+              referenceCode: saleNum,
+              notes: `Sold to ${customerName}`,
+            })
+          ),
+        state.deviceHistories
+      ),
       cashMovements: (() => {
         const account = paymentToCashAccount(paymentMethod);
         if (!account) return state.cashMovements;
@@ -681,6 +741,15 @@ export const useAppStore = create<AppState>()(
     set({
       returns: [newReturn, ...state.returns],
       devices: updatedDevices,
+      deviceHistories: prependHistory(
+        state.deviceHistories,
+        deviceId,
+        historyEntry(deviceId, 'RETURNED', 'INSPECTION', {
+          referenceType: 'RETURN',
+          referenceCode: rmaNum,
+          notes: reason,
+        })
+      ),
     });
 
     return newReturn;
@@ -725,6 +794,15 @@ export const useAppStore = create<AppState>()(
     set({
       repairs: [newTicket, ...state.repairs],
       devices: updatedDevices,
+      deviceHistories: prependHistory(
+        state.deviceHistories,
+        deviceId,
+        historyEntry(deviceId, 'REPAIR', 'REPAIRING', {
+          referenceType: 'REPAIR',
+          referenceCode: ticketNum,
+          notes: reportedProblem,
+        })
+      ),
     });
 
     return newTicket;
@@ -765,6 +843,16 @@ export const useAppStore = create<AppState>()(
     set({
       repairs: updatedRepairs,
       devices: updatedDevices,
+      deviceHistories: affectedDeviceId
+        ? prependHistory(
+            state.deviceHistories,
+            affectedDeviceId,
+            historyEntry(affectedDeviceId, 'REPAIRED', passed ? 'AVAILABLE' : 'DAMAGED', {
+              referenceType: 'REPAIR',
+              notes: notes || (passed ? 'QC passed' : 'QC failed'),
+            })
+          )
+        : state.deviceHistories,
       notifications: [
         makeNotification({
           type: 'REPAIR_COMPLETE',
@@ -1273,6 +1361,24 @@ export const useAppStore = create<AppState>()(
       devices: updatedDevices,
       auditEvents: [audit, ...state.auditEvents],
       notifications: [notify, ...state.notifications],
+      deviceHistories: prependHistory(
+        prependHistory(
+          state.deviceHistories,
+          outgoing.id,
+          historyEntry(outgoing.id, 'SOLD', 'SOLD', {
+            referenceType: 'SALE',
+            referenceCode: swapNum,
+            notes: 'Outgoing swap device',
+          })
+        ),
+        incomingId,
+        historyEntry(incomingId, 'RECEIVED', 'AVAILABLE', {
+          toLocationName: location.name,
+          referenceType: 'RECEIPT',
+          referenceCode: swapNum,
+          notes: 'Trade-in intake',
+        })
+      ),
       cashMovements: (() => {
         const account = paymentToCashAccount(paymentMethod);
         if (!account || paid <= 0) return state.cashMovements;
@@ -1504,6 +1610,36 @@ export const useAppStore = create<AppState>()(
         }
       }
 
+      let deviceHistories = state.deviceHistories;
+      if (target?.type === 'TRANSFER' && target.entityId && status === 'APPROVED') {
+        const transfer = state.transfers.find((t) => t.id === target.entityId);
+        transfer?.deviceIds.forEach((id) => {
+          deviceHistories = prependHistory(
+            deviceHistories,
+            id,
+            historyEntry(id, 'TRANSFERRED', 'IN_TRANSIT', {
+              referenceType: 'TRANSFER',
+              referenceCode: transfer.referenceNumber,
+            })
+          );
+        });
+      }
+      if (target?.type === 'STOCK_ADJUSTMENT' && status === 'APPROVED' && target.entityId) {
+        const count = state.inventoryCounts.find((c) => c.id === target.entityId);
+        count?.missingImeis.forEach((imei) => {
+          const device = devices.find((d) => d.imei1 === imei);
+          if (!device) return;
+          deviceHistories = prependHistory(
+            deviceHistories,
+            device.id,
+            historyEntry(device.id, 'WRITTEN_OFF', 'WRITTEN_OFF', {
+              referenceType: 'COUNT',
+              referenceCode: count.referenceNumber,
+            })
+          );
+        });
+      }
+
       const notify = makeNotification({
         type: 'APPROVAL_REQUEST',
         title: `Request ${status.toLowerCase()}`,
@@ -1519,9 +1655,80 @@ export const useAppStore = create<AppState>()(
         transfers,
         devices,
         inventoryCounts,
+        deviceHistories,
         notifications: [notify, ...state.notifications],
       };
     });
+  },
+
+  createPurchaseReturn: ({
+    supplierId,
+    supplierName,
+    deviceId,
+    returnReason,
+    resolutionType,
+    notes,
+    purchaseOrderId,
+    purchaseOrderRef,
+  }) => {
+    const state = get();
+    const device = state.devices.find((d) => d.id === deviceId);
+    if (!device) {
+      throw new Error('Device not found');
+    }
+    const record: PurchaseReturn = {
+      id: newId('pr'),
+      referenceNumber: `PR-2026-${Math.floor(100000 + Math.random() * 900000)}`,
+      organizationId: 'org-abutwins-01',
+      supplierId,
+      supplierName,
+      purchaseOrderId,
+      purchaseOrderRef,
+      locationId: device.currentLocationId,
+      locationName: device.currentLocationName,
+      status: 'DISPATCHED',
+      items: [
+        {
+          deviceId: device.id,
+          productId: device.productId,
+          productName: device.productName,
+          imei1: device.imei1,
+          unitCost: device.costPrice,
+          returnReason,
+          notes,
+        },
+      ],
+      totalUnits: 1,
+      totalCostAmount: device.costPrice,
+      expectedCreditOrRefund: device.costPrice,
+      resolutionType,
+      notes,
+      dispatchedByUserId: mockCurrentUser.id,
+      dispatchedByUserName: mockCurrentUser.name,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    set({
+      purchaseReturns: [record, ...state.purchaseReturns],
+      devices: state.devices.map((d) =>
+        d.id === deviceId ? { ...d, status: 'SUPPLIER_RETURN' as DeviceStatus, updatedAt: new Date().toISOString() } : d
+      ),
+      suppliers: state.suppliers.map((s) =>
+        s.id === supplierId || s.name === supplierName
+          ? { ...s, outstanding: Math.max(0, (s.outstanding || 0) - device.costPrice) }
+          : s
+      ),
+      deviceHistories: prependHistory(
+        state.deviceHistories,
+        deviceId,
+        historyEntry(deviceId, 'SUPPLIER_RETURN', 'SUPPLIER_RETURN', {
+          referenceType: 'ADJUSTMENT',
+          referenceCode: record.referenceNumber,
+          notes: returnReason,
+        })
+      ),
+    });
+    return record;
   },
 
   markNotificationRead: (id) => {
@@ -1567,6 +1774,7 @@ export const useAppStore = create<AppState>()(
         purchaseOrders: state.purchaseOrders,
         goodsReceipts: state.goodsReceipts,
         inventoryCounts: state.inventoryCounts,
+        purchaseReturns: state.purchaseReturns,
       }),
     }
   )

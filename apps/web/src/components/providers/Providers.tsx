@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionProvider, useSession } from 'next-auth/react';
 import { useAppStore } from '@/lib/store';
+import { subscribeOpsChanges, broadcastOpsChange } from '@/lib/persist';
 
 function SessionLocationSync() {
   const { data: session } = useSession();
@@ -23,10 +24,25 @@ function PersistGate({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const unsub = useAppStore.persist.onFinishHydration(() => setReady(true));
+    let applyingRemote = false;
+    const unsubHydrate = useAppStore.persist.onFinishHydration(() => setReady(true));
     void useAppStore.persist.rehydrate();
     if (useAppStore.persist.hasHydrated()) setReady(true);
-    return unsub;
+    const unsubRemote = subscribeOpsChanges(() => {
+      applyingRemote = true;
+      void Promise.resolve(useAppStore.persist.rehydrate()).finally(() => {
+        applyingRemote = false;
+      });
+    });
+    const unsubStore = useAppStore.subscribe(() => {
+      if (applyingRemote) return;
+      broadcastOpsChange();
+    });
+    return () => {
+      unsubHydrate();
+      unsubRemote();
+      unsubStore();
+    };
   }, []);
 
   if (!ready) {

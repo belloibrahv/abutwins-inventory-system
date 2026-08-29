@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { isValidLuhn, normalizeImei } from '@abutwins/validation';
-import type { DeviceStatus, DeviceCondition } from '@abutwins/types';
+import type { DeviceCondition } from '@abutwins/types';
+import { mockDevices } from '../prisma/mock-db';
 
 @Injectable()
 export class DevicesService {
@@ -39,8 +40,17 @@ export class DevicesService {
         orderBy: { createdAt: 'desc' },
       });
     } catch {
-      // Fallback in-memory query
-      return [];
+      const q = (query || '').toLowerCase();
+      return mockDevices.filter((d: { status?: string; imei1?: string; imei2?: string; serialNumber?: string; productName?: string }) => {
+        if (status && status !== 'ALL' && d.status !== status) return false;
+        if (!q) return true;
+        return (
+          (d.imei1 || '').toLowerCase().includes(q) ||
+          (d.imei2 || '').toLowerCase().includes(q) ||
+          (d.serialNumber || '').toLowerCase().includes(q) ||
+          (d.productName || '').toLowerCase().includes(q)
+        );
+      });
     }
   }
 
@@ -64,8 +74,12 @@ export class DevicesService {
       }
 
       return device;
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof NotFoundException) throw err;
+      const fallback = mockDevices.find(
+        (d: { imei1?: string; imei2?: string }) => d.imei1 === clean || d.imei2 === clean
+      );
+      if (fallback) return fallback;
       throw new NotFoundException(`Device with IMEI ${clean} was not found.`);
     }
   }

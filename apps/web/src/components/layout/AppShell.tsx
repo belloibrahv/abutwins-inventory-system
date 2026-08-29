@@ -32,6 +32,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   return (
     <div className="min-h-screen flex flex-col bg-brand-gray-50">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-[60] focus:m-2 focus:rounded-lg focus:bg-brand-blue focus:px-3 focus:py-2 focus:text-white focus:text-xs focus:font-bold"
+      >
+        Skip to main content
+      </a>
       <Header onMenuClick={() => setNavOpen(true)} />
       <div className="flex-1 flex overflow-hidden relative">
         {navOpen && (
@@ -43,7 +49,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           />
         )}
         <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
-        <main className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto animate-md-fade-in min-w-0">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 md:p-8 overflow-y-auto animate-md-fade-in min-w-0">
           {children}
         </main>
       </div>

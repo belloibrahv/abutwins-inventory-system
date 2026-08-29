@@ -18,14 +18,12 @@ import {
   Eye,
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
-import { mockPurchaseReturns, mockDevices, mockLocations } from '@/lib/mockData';
 import type { DeviceCondition, ReturnDispositionType } from '@abutwins/types';
 
 export default function ReturnsPage() {
-  const { returns, salesOrders, processReturn } = useAppStore();
+  const { returns, salesOrders, processReturn, devices, suppliers, purchaseReturns, createPurchaseReturn } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'CUSTOMER_RMA' | 'PURCHASE_RETURNS'>('CUSTOMER_RMA');
-  const [purchaseReturnsList, setPurchaseReturnsList] = useState(mockPurchaseReturns);
 
   // Customer Return Form State
   const [isCreatingCustomerReturn, setIsCreatingCustomerReturn] = useState(false);
@@ -49,7 +47,7 @@ export default function ReturnsPage() {
   const expectedImei = selectedSale?.items[0]?.imei1 || '';
   const isMismatch = scannedImei.trim() !== '' && scannedImei.trim() !== expectedImei;
 
-  const returnableDevices = mockDevices.filter((d) => d.status !== 'SOLD');
+  const returnableDevices = devices.filter((d) => d.status !== 'SOLD' && d.status !== 'SUPPLIER_RETURN');
   const selectedReturnDevice = returnableDevices.find((d) => d.id === selectedDeviceIdToReturn);
 
   const handleCreateCustomerReturn = (e: React.FormEvent) => {
@@ -86,40 +84,16 @@ export default function ReturnsPage() {
   const handleCommitPurchaseReturn = () => {
     if (!selectedReturnDevice) return;
 
-    const newPR = {
-      id: `pr-${Date.now()}`,
-      referenceNumber: `PR-2026-${Math.floor(100000 + Math.random() * 900000)}`,
-      organizationId: 'org-abutwins-01',
-      supplierId: 'sup-001',
+    createPurchaseReturn({
+      supplierId: suppliers[0]?.id || 's1',
       supplierName,
-      purchaseOrderId: 'po-001',
-      purchaseOrderRef: 'PO-2026-000101',
-      locationId: 'loc-lag-wh',
-      locationName: 'Lagos Main Warehouse',
-      status: 'DISPATCHED',
-      items: [
-        {
-          deviceId: selectedReturnDevice.id,
-          productId: selectedReturnDevice.productId,
-          productName: selectedReturnDevice.productName,
-          imei1: selectedReturnDevice.imei1,
-          unitCost: selectedReturnDevice.costPrice,
-          returnReason: purchaseReturnReason,
-          notes: purchaseReturnNotes,
-        },
-      ],
-      totalUnits: 1,
-      totalCostAmount: selectedReturnDevice.costPrice,
-      expectedCreditOrRefund: selectedReturnDevice.costPrice,
+      deviceId: selectedReturnDevice.id,
+      returnReason: purchaseReturnReason,
       resolutionType,
       notes: purchaseReturnNotes,
-      dispatchedByUserId: 'usr-admin-01',
-      dispatchedByUserName: 'Alhaji Abubakar',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    setPurchaseReturnsList([newPR, ...purchaseReturnsList]);
+      purchaseOrderId: 'po1',
+      purchaseOrderRef: 'PO-2026-000101',
+    });
     setShowPurchaseReturnPreview(false);
     setIsCreatingPurchaseReturn(false);
     setSelectedDeviceIdToReturn('');
@@ -201,7 +175,7 @@ export default function ReturnsPage() {
               : 'text-brand-charcoal hover:bg-brand-gray-100'
           }`}
         >
-          Purchase Returns to Suppliers ({purchaseReturnsList.length})
+          Purchase Returns to Suppliers ({purchaseReturns.length})
         </button>
       </div>
 
@@ -276,7 +250,7 @@ export default function ReturnsPage() {
       {activeTab === 'PURCHASE_RETURNS' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4">
-            {purchaseReturnsList.map((pr) => (
+            {purchaseReturns.map((pr) => (
               <div key={pr.id} className="p-5 rounded-2xl bg-white border border-brand-gray-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <div>

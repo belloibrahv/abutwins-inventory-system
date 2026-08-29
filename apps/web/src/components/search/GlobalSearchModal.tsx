@@ -132,7 +132,7 @@ export const GlobalSearchModal: React.FC = () => {
     0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-brand-charcoal/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-brand-charcoal/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label="Global search">
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-brand-gray-200 overflow-hidden flex flex-col max-h-[80vh]">
         {/* Search Input Header */}
         <div className="p-4 border-b border-brand-gray-100 flex items-center gap-3 bg-brand-gray-50/70">

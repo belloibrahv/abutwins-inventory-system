@@ -16,11 +16,21 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
+function nationalNgDigits(value: string): string {
+  const digits = digitsOnly(value);
+  if (digits.startsWith('234') && digits.length >= 13) return digits.slice(3);
+  if (digits.startsWith('0') && digits.length >= 11) return digits.slice(1);
+  return digits;
+}
+
 export function phonesMatch(a: string, b: string): boolean {
   const da = digitsOnly(a);
   const db = digitsOnly(b);
   if (!da || !db) return false;
-  return da === db || da.endsWith(db) || db.endsWith(da);
+  if (da === db || da.endsWith(db) || db.endsWith(da)) return true;
+  const na = nationalNgDigits(a);
+  const nb = nationalNgDigits(b);
+  return na === nb || na.endsWith(nb) || nb.endsWith(na);
 }
 
 export function timeAgo(iso: string): string {

@@ -10,7 +10,13 @@ export class DevicesController {
   @Get()
   @ApiOperation({ summary: 'Retrieve list of tracked serialized devices' })
   findAll(@Query('search') search?: string, @Query('status') status?: string) {
-    return this.devicesService.findAll(search, status);
+    return this.devicesService.findAll('org-abutwins-01', search, status);
+  }
+
+  @Get('search')
+  @ApiOperation({ summary: 'Search devices by IMEI, serial, or product name' })
+  search(@Query('q') q?: string, @Query('search') search?: string) {
+    return this.devicesService.findAll('org-abutwins-01', q || search);
   }
 
   @Get('by-imei/:imei')
