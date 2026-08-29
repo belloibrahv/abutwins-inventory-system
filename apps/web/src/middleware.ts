@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
-const PUBLIC_PATHS = ['/auth/login', '/auth/error'];
+const PUBLIC_PATHS = ['/auth/login', '/auth/error', '/api/health'];
 
 export default auth((req) => {
   const { nextUrl, auth: session } = req;
