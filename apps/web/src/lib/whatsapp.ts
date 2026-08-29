@@ -82,3 +82,18 @@ export function debtReminderMessage(params: {
     .filter(Boolean)
     .join('\n');
 }
+
+export function repairCompleteMessage(params: {
+  customerName: string;
+  ticketNumber: string;
+  productName: string;
+}): string {
+  return [
+    `Dear ${params.customerName},`,
+    '',
+    `Your ${params.productName} (ticket ${params.ticketNumber}) has passed workshop QC and is ready for collection at Abu Twins.`,
+    'Please bring this message or a valid ID when you collect.',
+    '',
+    'Thank you for trading with Abu Twins.',
+  ].join('\n');
+}

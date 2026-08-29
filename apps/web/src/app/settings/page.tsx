@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { isMfaEnabled, setMfaEnabled } from '@/lib/persist';
-import { downloadOpsBackup } from '@/lib/backup';
+import { downloadOpsBackup, restoreOpsBackup } from '@/lib/backup';
 import type { PlatformSettings } from '@abutwins/types';
 
 interface SettingEntry {
@@ -79,6 +79,8 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('organization');
   const [saved, setSaved] = useState(false);
   const [mfaOn, setMfaOn] = useState(true);
+  const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const { whatsapp, updateWhatsappConfig, settings, updateSettings } = useAppStore();
 
   useEffect(() => {
@@ -245,15 +247,41 @@ export default function SettingsPage() {
           </div>
 
           <div className="flex justify-between pt-4 border-t border-brand-gray-100">
-            <button type="button" onClick={downloadOpsBackup} className="md-btn-tonal text-xs">
-              <span className="material-symbols-rounded text-lg">download</span>
-              Export ops backup
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={downloadOpsBackup} className="md-btn-tonal text-xs">
+                <span className="material-symbols-rounded text-lg">download</span>
+                Export ops backup
+              </button>
+              <label className="md-btn-tonal text-xs cursor-pointer">
+                <span className="material-symbols-rounded text-lg">upload</span>
+                Restore ops backup
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setRestoreError(null);
+                    setRestoreMessage(null);
+                    const result = await restoreOpsBackup(file);
+                    if (result.error) {
+                      setRestoreError(result.error);
+                      return;
+                    }
+                    setRestoreMessage(`Restored ${file.name}. Serialized stock and ledgers are live.`);
+                  }}
+                />
+              </label>
+            </div>
             <button onClick={handleSave} className="md-btn-primary">
               <span className="material-symbols-rounded text-lg">save</span>
               Save Changes
             </button>
           </div>
+          {restoreError && <p className="text-xs font-semibold text-red-600">{restoreError}</p>}
+          {restoreMessage && <p className="text-xs font-semibold text-emerald-700">{restoreMessage}</p>}
         </div>
       </div>
     </div>

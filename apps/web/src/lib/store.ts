@@ -40,6 +40,8 @@ import { isValidLuhn, normalizeImei } from '@abutwins/validation';
 import { historyEntry, prependHistory } from './timeline';
 import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import { businessDateLagos, tillExpected } from './accounting';
+import { belowCostError, expenseNeedsApproval, refundNeedsApproval } from './policy';
+import type { OpsBackupPayload } from './backupSchema';
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   orgName: 'Abu Twins Softskills Investment Ltd',
@@ -127,6 +129,7 @@ interface AppState {
   setSearchQuery: (query: string) => void;
   setCurrentRole: (role: string) => void;
   updateSettings: (patch: Partial<PlatformSettings>) => void;
+  importBackup: (payload: OpsBackupPayload) => void;
 
   // Domain Actions
   receiveDevices: (params: {
@@ -154,6 +157,7 @@ interface AppState {
     items: Array<{ productId: string; deviceId: string; price: number }>;
     paymentMethod: 'CASH' | 'CARD' | 'TRANSFER' | 'CREDIT';
     locationId: string;
+    priceOverrideAuthorized?: boolean;
   }) => { sale?: SalesOrder; error?: string };
 
   processReturn: (params: {
@@ -343,6 +347,34 @@ export const useAppStore = create<AppState>()(
   setSearchQuery: (query: string) => set({ searchQuery: query }),
   setCurrentRole: (role: string) => set({ currentRole: role }),
   updateSettings: (patch) => set((state) => ({ settings: { ...state.settings, ...patch } })),
+
+  importBackup: (payload) => {
+    const state = get();
+    writeBypass = true;
+    try {
+      set({
+        currentLocationId: payload.currentLocationId || state.currentLocationId,
+        locations: payload.locations ?? state.locations,
+        products: payload.products ?? state.products,
+        devices: payload.devices,
+        transfers: payload.transfers ?? state.transfers,
+        salesOrders: payload.salesOrders ?? state.salesOrders,
+        returns: payload.returns ?? state.returns,
+        repairs: payload.repairs ?? state.repairs,
+        swaps: payload.swaps ?? state.swaps,
+        expenses: payload.expenses ?? state.expenses,
+        customers: payload.customers ?? state.customers,
+        suppliers: payload.suppliers ?? state.suppliers,
+        purchaseOrders: payload.purchaseOrders ?? state.purchaseOrders,
+        purchaseReturns: payload.purchaseReturns ?? state.purchaseReturns,
+        cashMovements: payload.cashMovements ?? state.cashMovements,
+        dayCloses: payload.dayCloses ?? state.dayCloses,
+        settings: { ...DEFAULT_PLATFORM_SETTINGS, ...(payload.settings || {}) },
+      });
+    } finally {
+      writeBypass = false;
+    }
+  },
 
   receiveDevices: ({ productId, imeis, condition, costPrice, sellingPrice, locationId }) => {
     const state = get();
@@ -580,10 +612,29 @@ export const useAppStore = create<AppState>()(
     });
   },
 
-  completeSale: ({ customerId, customerName, customerPhone, items, paymentMethod, locationId }) => {
+  completeSale: ({
+    customerId,
+    customerName,
+    customerPhone,
+    items,
+    paymentMethod,
+    locationId,
+    priceOverrideAuthorized,
+  }) => {
     const state = get();
     const location = state.locations.find((l) => l.id === locationId);
     const totalAmount = items.reduce((sum, item) => sum + item.price, 0);
+    const belowCost = items.some((item) => {
+      const device = state.devices.find((d) => d.id === item.deviceId);
+      return !!device && item.price < device.costPrice;
+    });
+    const floorError = belowCostError({
+      belowCost,
+      allowBelowMinPrice: state.settings.allowBelowMinPrice,
+      belowMinRequiresApproval: state.settings.belowMinRequiresApproval,
+      overrideAuthorized: !!priceOverrideAuthorized,
+    });
+    if (floorError) return { error: floorError };
     const matchedCustomer = state.customers.find((c) => phonesMatch(c.phone, customerPhone));
     const resolvedCustomerId = matchedCustomer?.id || customerId;
 
@@ -806,6 +857,24 @@ export const useAppStore = create<AppState>()(
       return d;
     });
 
+    const sale = state.salesOrders.find((s) => s.id === salesOrderId);
+    const refundAmount = sale?.totalAmount ?? 0;
+    const needsRefundApproval =
+      disposition === 'REFUND' && refundNeedsApproval(refundAmount, state.settings.refundThreshold);
+    const refundApproval = needsRefundApproval
+      ? makeApproval({
+          type: 'LARGE_REFUND',
+          subject: 'Large refund pending approval',
+          description: `${rmaNum} — ₦${refundAmount.toLocaleString()} refund to ${customerName} (threshold: ₦${state.settings.refundThreshold.toLocaleString()})`,
+          entityType: 'RETURN',
+          entityId: newReturn.id,
+          entityRef: rmaNum,
+          requestedByUserName: mockCurrentUser.name,
+          assignedToUserName: 'Alhaji Abubakar',
+          priority: refundAmount >= state.settings.refundThreshold * 2 ? 'HIGH' : 'MEDIUM',
+        })
+      : null;
+
     set({
       returns: [newReturn, ...state.returns],
       devices: updatedDevices,
@@ -818,6 +887,19 @@ export const useAppStore = create<AppState>()(
           notes: reason,
         })
       ),
+      approvals: refundApproval ? [refundApproval, ...state.approvals] : state.approvals,
+      notifications: refundApproval
+        ? [
+            makeNotification({
+              type: 'APPROVAL_REQUEST',
+              title: 'Large refund approval required',
+              body: refundApproval.description,
+              icon: 'currency_exchange',
+              href: '/approvals',
+            }),
+            ...state.notifications,
+          ]
+        : state.notifications,
     });
 
     return newReturn;
@@ -1484,7 +1566,8 @@ export const useAppStore = create<AppState>()(
   }) => {
     const state = get();
     const location = state.locations.find((l) => l.id === locationId);
-    const needsApproval = amount >= 200000;
+    const threshold = state.settings.expenseThreshold;
+    const needsApproval = expenseNeedsApproval(amount, threshold);
     const expense: ExpenseRecord = {
       id: `exp-${Date.now()}`,
       voucherNumber: `EXP-2026-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -1521,7 +1604,7 @@ export const useAppStore = create<AppState>()(
         entityId: expense.id,
         entityRef: expense.voucherNumber,
         subject: 'Above-threshold expense',
-        description: `${title} — ₦${amount.toLocaleString()} (threshold: ₦200,000)`,
+        description: `${title} — ₦${amount.toLocaleString()} (threshold: ₦${threshold.toLocaleString()})`,
         requestedByUserName: recordedByUserName || mockCurrentUser.name,
         assignedToUserName: 'Accountant',
         requestedAt: new Date().toISOString(),

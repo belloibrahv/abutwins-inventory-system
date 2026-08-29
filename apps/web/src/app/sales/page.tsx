@@ -30,7 +30,7 @@ interface CartItem extends Device {
 
 export default function SalesPage() {
   const { data: session } = useSession();
-  const { devices, currentLocationId, locations, completeSale, salesOrders, returns, customers, logPriceOverride } = useAppStore();
+  const { devices, currentLocationId, locations, completeSale, salesOrders, returns, customers, logPriceOverride, settings } = useAppStore();
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -144,10 +144,19 @@ export default function SalesPage() {
   const effectivePaid = amountPaidNow === '' ? totalAmount : Number(amountPaidNow);
   const balanceDue = Math.max(0, totalAmount - effectivePaid);
 
-  // Check if any cart item violates price floor without override
-  const floorViolations = cartDevices.filter(
-    (d) => (d.customPrice ?? d.sellingPrice) < d.costPrice && !d.isPriceOverridden
-  );
+  const floorViolations = settings.allowBelowMinPrice
+    ? []
+    : cartDevices.filter((d) => {
+        const belowCost = (d.customPrice ?? d.sellingPrice) < d.costPrice;
+        if (!belowCost) return false;
+        if (settings.belowMinRequiresApproval && d.isPriceOverridden) return false;
+        return true;
+      });
+
+  const priceOverrideAuthorized = cartDevices.every((d) => {
+    const belowCost = (d.customPrice ?? d.sellingPrice) < d.costPrice;
+    return !belowCost || !!d.isPriceOverridden;
+  });
 
   const handleCheckout = (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,7 +164,9 @@ export default function SalesPage() {
 
     if (floorViolations.length > 0) {
       setErrorMessage(
-        `PRICE FLOOR VIOLATION: Device ${floorViolations[0].productName} is priced below cost price (₦${floorViolations[0].costPrice.toLocaleString()}). Manager override authorization is required.`
+        settings.belowMinRequiresApproval
+          ? `PRICE FLOOR VIOLATION: Device ${floorViolations[0].productName} is priced below cost price (₦${floorViolations[0].costPrice.toLocaleString()}). Manager override authorization is required.`
+          : `PRICE FLOOR: ${floorViolations[0].productName} is below cost and sales below cost are disabled in platform settings.`
       );
       return;
     }
@@ -167,6 +178,7 @@ export default function SalesPage() {
       customerPhone,
       locationId: currentLocationId,
       paymentMethod,
+      priceOverrideAuthorized,
       items: cartDevices.map((d) => ({
         productId: d.productId,
         deviceId: d.id,
@@ -376,7 +388,7 @@ export default function SalesPage() {
                         </div>
 
                         {/* Floor Warning / Override Button */}
-                        {isBelowCost && !d.isPriceOverridden && (
+                        {isBelowCost && !d.isPriceOverridden && settings.belowMinRequiresApproval && !settings.allowBelowMinPrice && (
                           <button
                             type="button"
                             onClick={() => setOverrideModalDeviceId(d.id)}

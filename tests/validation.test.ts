@@ -3,6 +3,13 @@ import { digitsOnly, phonesMatch } from '../apps/web/src/lib/format.ts';
 import { journalTotals, swapJournalLines } from '../apps/web/src/lib/accounting.ts';
 import { canWrite } from '../apps/web/src/lib/rbac.ts';
 import { rateLimit } from '../apps/web/src/lib/rateLimit.ts';
+import {
+  belowCostError,
+  expenseNeedsApproval,
+  refundNeedsApproval,
+  stockAging,
+} from '../apps/web/src/lib/policy.ts';
+import { parseOpsBackup } from '../apps/web/src/lib/backupSchema.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -109,6 +116,48 @@ if (!rateLimit(bucket, 2, 60_000) || !rateLimit(bucket, 2, 60_000)) {
 if (rateLimit(bucket, 2, 60_000)) throw new Error('Test 7.2 Failed: third hit must be limited');
 console.log('✓ Test 7: API rate limit window.');
 
+if (!expenseNeedsApproval(200000, 200000) || expenseNeedsApproval(199999, 200000)) {
+  throw new Error('Test 8.1 Failed: expense threshold inclusive comparison');
+}
+if (!refundNeedsApproval(500000, 500000) || refundNeedsApproval(1, 500000)) {
+  throw new Error('Test 8.2 Failed: refund threshold inclusive comparison');
+}
+if (belowCostError({ belowCost: false, allowBelowMinPrice: false, belowMinRequiresApproval: true, overrideAuthorized: false })) {
+  throw new Error('Test 8.3 Failed: at-or-above cost must pass');
+}
+if (belowCostError({ belowCost: true, allowBelowMinPrice: true, belowMinRequiresApproval: true, overrideAuthorized: false })) {
+  throw new Error('Test 8.4 Failed: allowBelowMinPrice must skip the floor');
+}
+if (!belowCostError({ belowCost: true, allowBelowMinPrice: false, belowMinRequiresApproval: true, overrideAuthorized: false })) {
+  throw new Error('Test 8.5 Failed: below-cost without override must fail');
+}
+if (belowCostError({ belowCost: true, allowBelowMinPrice: false, belowMinRequiresApproval: true, overrideAuthorized: true })) {
+  throw new Error('Test 8.6 Failed: authorized override must pass');
+}
+if (!belowCostError({ belowCost: true, allowBelowMinPrice: false, belowMinRequiresApproval: false, overrideAuthorized: true })) {
+  throw new Error('Test 8.7 Failed: disabled below-cost sales must reject even with override');
+}
+const aged = stockAging(
+  [
+    { status: 'AVAILABLE', costPrice: 100, createdAt: new Date().toISOString() },
+    { status: 'AVAILABLE', costPrice: 200, createdAt: new Date(Date.now() - 40 * 86_400_000).toISOString() },
+    { status: 'AVAILABLE', costPrice: 300, createdAt: new Date(Date.now() - 120 * 86_400_000).toISOString() },
+    { status: 'SOLD', costPrice: 999, createdAt: new Date(Date.now() - 120 * 86_400_000).toISOString() },
+  ],
+  Date.now()
+);
+if (aged.d30.value !== 100 || aged.d90.value !== 200 || aged.older.value !== 300) {
+  throw new Error('Test 8.8 Failed: stock aging buckets');
+}
+console.log('✓ Test 8: Policy thresholds, below-cost floor, and FIFO stock aging.');
+
+const validBackup = parseOpsBackup({ organization: 'org-abutwins-01', devices: [] });
+if (validBackup.error || !validBackup.payload) throw new Error('Test 9.1 Failed: valid backup must parse');
+if (!parseOpsBackup({ devices: [] }).error) throw new Error('Test 9.2 Failed: missing organization');
+if (!parseOpsBackup({ organization: 'org-abutwins-01' }).error) throw new Error('Test 9.3 Failed: missing devices');
+if (!parseOpsBackup('nope').error) throw new Error('Test 9.4 Failed: non-object backup');
+console.log('✓ Test 9: Ops backup restore schema.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 7 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 9 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

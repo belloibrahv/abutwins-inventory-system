@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '@/lib/store';
 import { formatNaira } from '@/lib/format';
 import { livePnL } from '@/lib/accounting';
+import { stockAging } from '@/lib/policy';
 import { downloadCsv, whatsappUrl } from '@/lib/whatsapp';
 
 export default function FinancialReportsPage() {
@@ -72,8 +73,17 @@ export default function FinancialReportsPage() {
   }, [expenses]);
 
   const branchStock = useMemo(() => {
+    const sellable = new Set([
+      'AVAILABLE',
+      'AT_STORE',
+      'RESERVED',
+      'TRANSFER_PENDING',
+      'IN_TRANSIT',
+      'REFURBISHED',
+    ]);
     const map: Record<string, { name: string; units: number; value: number }> = {};
     for (const d of devices) {
+      if (!sellable.has(d.status)) continue;
       const key = d.currentLocationId;
       if (!map[key]) map[key] = { name: d.currentLocationName, units: 0, value: 0 };
       map[key].units += 1;
@@ -81,6 +91,8 @@ export default function FinancialReportsPage() {
     }
     return Object.values(map);
   }, [devices]);
+
+  const aging = useMemo(() => stockAging(devices), [devices]);
 
   const exportReport = () => {
     downloadCsv('abutwins-pnl.csv', [
@@ -266,7 +278,23 @@ export default function FinancialReportsPage() {
       )}
 
       {activeTab === 'BRANCH' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              { label: '0–30 days', bucket: aging.d30 },
+              { label: '31–90 days', bucket: aging.d90 },
+              { label: '90+ days', bucket: aging.older },
+            ].map((row) => (
+              <div key={row.label} className="md-surface p-4">
+                <p className="text-xs font-bold text-brand-gray-500 uppercase">{row.label}</p>
+                <p className="text-xl font-black mt-1">{formatNaira(row.bucket.value)}</p>
+                <p className="text-[11px] text-brand-gray-400">{row.bucket.units} serialized units</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-brand-gray-500">
+            Stock aging uses specific-ID / FIFO cost on each IMEI. Sold and written-off units are excluded.
+          </p>
           {branchStock.map((b) => (
             <div key={b.name} className="md-surface p-4 flex items-center justify-between">
               <div>

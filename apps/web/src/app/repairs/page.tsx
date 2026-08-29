@@ -14,9 +14,10 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import type { RepairTicket } from '@abutwins/types';
+import { repairCompleteMessage, whatsappUrl } from '@/lib/whatsapp';
 
 export default function RepairsPage() {
-  const { repairs, devices, createRepairTicket, completeRepairQC, advanceRepairStatus, collectRepair } = useAppStore();
+  const { repairs, devices, customers, createRepairTicket, completeRepairQC, advanceRepairStatus, collectRepair, whatsapp } = useAppStore();
 
   const [isLoggingTicket, setIsLoggingTicket] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>(devices[0]?.id || '');
@@ -48,6 +49,25 @@ export default function RepairsPage() {
   const handleQCResult = (passed: boolean) => {
     if (!qcTicket) return;
     completeRepairQC(qcTicket.id, passed, qcNotes);
+    if (passed && whatsapp.enabled && whatsapp.sendRepairComplete) {
+      const customer =
+        customers.find((c) => c.id === qcTicket.customerId) ||
+        customers.find((c) => c.name === qcTicket.customerName);
+      const phone = customer?.phone;
+      if (phone) {
+        window.open(
+          whatsappUrl(
+            phone,
+            repairCompleteMessage({
+              customerName: qcTicket.customerName || customer.name,
+              ticketNumber: qcTicket.ticketNumber,
+              productName: qcTicket.productName,
+            })
+          ),
+          '_blank'
+        );
+      }
+    }
     setQcTicket(null);
     setQcNotes('');
   };
