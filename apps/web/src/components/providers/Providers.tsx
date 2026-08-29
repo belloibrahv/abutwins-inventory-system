@@ -7,6 +7,7 @@ import { useAppStore, setOpsHydrating } from '@/lib/store';
 import { subscribeOpsChanges, broadcastOpsChange } from '@/lib/persist';
 import { inspectLedger } from '@/lib/ledgerIntegrity';
 import { makeNotification } from '@/lib/ops';
+import { localSnapshotDue, snapshotLocalBackup } from '@/lib/backup';
 
 function SessionLocationSync() {
   const { data: session } = useSession();
@@ -96,6 +97,15 @@ function PersistGate({ children }: { children: React.ReactNode }) {
     if (fresh.length) {
       useAppStore.setState({ notifications: [...fresh, ...state.notifications] });
     }
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (localSnapshotDue()) void snapshotLocalBackup();
+    const timer = window.setInterval(() => {
+      if (localSnapshotDue()) void snapshotLocalBackup();
+    }, 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
   }, [ready]);
 
   if (!ready) {

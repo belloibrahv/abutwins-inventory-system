@@ -13,6 +13,7 @@ import { parseOpsBackup } from '../apps/web/src/lib/backupSchema.ts';
 import { conflictResolutionPatch } from '../apps/web/src/lib/syncResolve.ts';
 import { inspectLedger } from '../apps/web/src/lib/ledgerIntegrity.ts';
 import { isPersistedOpsEnvelope } from '../apps/web/src/lib/persistEnvelope.ts';
+import { idsToPrune, stampNewestAudit, unsellableDeviceError } from '../apps/web/src/lib/durability.ts';
 
 console.log('--- RUNNING ABU TWINS BUSINESS RULE & VALIDATION SUITE ---');
 
@@ -207,6 +208,35 @@ if (isPersistedOpsEnvelope('{not json') || isPersistedOpsEnvelope('{"foo":1}')) 
 }
 console.log('✓ Test 11: Ledger integrity and persist envelope.');
 
+if (unsellableDeviceError(undefined)) {
+  /* ok */
+} else throw new Error('Test 12.1 Failed: missing device');
+if (unsellableDeviceError('AVAILABLE') || unsellableDeviceError('AT_STORE')) {
+  throw new Error('Test 12.2 Failed: sellable statuses must pass');
+}
+if (!unsellableDeviceError('SOLD')) throw new Error('Test 12.3 Failed: sold device must be blocked');
+const stamped = stampNewestAudit(
+  [{ actorDeviceId: undefined as string | undefined, userAgent: undefined as string | undefined, ip: undefined as string | undefined }],
+  { tabletId: 'tab-1', userAgent: 'ATEOP-Test', ip: 'browser' }
+);
+if (stamped[0].actorDeviceId !== 'tab-1' || stamped[0].userAgent !== 'ATEOP-Test') {
+  throw new Error('Test 12.4 Failed: newest audit must receive tablet context');
+}
+const already = stampNewestAudit([{ actorDeviceId: 'keep', userAgent: 'old', ip: 'x' }], {
+  tabletId: 'tab-2',
+  userAgent: 'new',
+  ip: 'browser',
+});
+if (already[0].actorDeviceId !== 'keep') throw new Error('Test 12.5 Failed: existing audit context must stay');
+const prune = idsToPrune(
+  Array.from({ length: 9 }, (_, i) => ({ id: `b${i}`, createdAt: `2026-08-0${i + 1}T00:00:00Z` })),
+  7
+);
+if (prune.length !== 2 || prune[0] !== 'b0' || prune[1] !== 'b1') {
+  throw new Error('Test 12.6 Failed: keep newest 7 snapshots');
+}
+console.log('✓ Test 12: Double-sell guard, audit stamp, and snapshot rotation.');
+
 console.log('\n======================================================');
-console.log('✓ ALL 11 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
+console.log('✓ ALL 12 TEST SUITES PASSED SUCCESSFULLY (100% PASS RATE)');
 console.log('======================================================\n');

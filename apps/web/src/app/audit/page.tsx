@@ -104,6 +104,12 @@ export default function AuditPage() {
                           Reason: &ldquo;{ev.reason}&rdquo;
                         </p>
                       )}
+                      {(ev.actorDeviceId || ev.userAgent) && (
+                        <p className="text-[10px] text-brand-gray-400 mt-0.5 font-mono">
+                          {ev.actorDeviceId ? `Tablet ${ev.actorDeviceId.slice(0, 8)}` : 'Tablet unknown'}
+                          {ev.ip ? ` · ${ev.ip}` : ''}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -145,6 +151,11 @@ export default function AuditPage() {
                         </pre>
                       </div>
                     </div>
+                    {(ev.userAgent || ev.actorDeviceId) && (
+                      <p className="text-[10px] text-brand-gray-500 font-mono break-all">
+                        UA: {ev.userAgent || 'n/a'}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

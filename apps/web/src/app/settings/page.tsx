@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { isMfaEnabled, setMfaEnabled } from '@/lib/persist';
-import { downloadOpsBackup, restoreOpsBackup } from '@/lib/backup';
+import { downloadOpsBackup, restoreOpsBackup, listLocalBackups, restoreLocalBackup, snapshotLocalBackup, type LocalBackupMeta } from '@/lib/backup';
 import type { PlatformSettings } from '@abutwins/types';
 
 interface SettingEntry {
@@ -81,10 +81,12 @@ export default function SettingsPage() {
   const [mfaOn, setMfaOn] = useState(true);
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<LocalBackupMeta[]>([]);
   const { whatsapp, updateWhatsappConfig, settings, updateSettings } = useAppStore();
 
   useEffect(() => {
     setMfaOn(isMfaEnabled());
+    void listLocalBackups().then(setSnapshots);
   }, []);
 
   const currentSection = SETTING_SECTIONS.find(s => s.id === activeSection)!;
@@ -282,6 +284,42 @@ export default function SettingsPage() {
           </div>
           {restoreError && <p className="text-xs font-semibold text-red-600">{restoreError}</p>}
           {restoreMessage && <p className="text-xs font-semibold text-emerald-700">{restoreMessage}</p>}
+          <div className="pt-2 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-brand-gray-500 uppercase">Tablet snapshots (kept 7)</p>
+              <button
+                type="button"
+                className="text-xs font-bold text-brand-blue"
+                onClick={async () => {
+                  await snapshotLocalBackup();
+                  setSnapshots(await listLocalBackups());
+                  setRestoreMessage('Local snapshot saved on this tablet.');
+                }}
+              >
+                Snapshot now
+              </button>
+            </div>
+            {snapshots.length === 0 ? (
+              <p className="text-[11px] text-brand-gray-400">No automatic snapshots yet. They run every 6 hours while the app is open.</p>
+            ) : (
+              snapshots.map((snap) => (
+                <div key={snap.id} className="flex items-center justify-between text-xs border border-brand-gray-100 rounded-xl px-3 py-2">
+                  <span className="font-mono text-brand-gray-600">{new Date(snap.createdAt).toLocaleString()}</span>
+                  <button
+                    type="button"
+                    className="font-bold text-brand-blue"
+                    onClick={async () => {
+                      const result = await restoreLocalBackup(snap.id);
+                      if (result.error) setRestoreError(result.error);
+                      else setRestoreMessage(`Restored snapshot from ${new Date(snap.createdAt).toLocaleString()}.`);
+                    }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>

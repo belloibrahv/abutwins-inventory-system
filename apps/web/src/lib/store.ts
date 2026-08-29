@@ -42,6 +42,7 @@ import { enqueueOfflineOperation } from '@/offline/sync-engine';
 import { businessDateLagos, tillExpected } from './accounting';
 import { belowCostError, expenseNeedsApproval, refundNeedsApproval } from './policy';
 import type { OpsBackupPayload } from './backupSchema';
+import { readAuditContext, stampNewestAudit, unsellableDeviceError } from './durability';
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   orgName: 'Abu Twins Softskills Investment Ltd',
@@ -311,7 +312,16 @@ export const useAppStore = create<AppState>()(
           );
           if (!allowed) return;
         }
-        return rawSet(partial as never, replace as never);
+        const apply = (next: unknown) => {
+          if (!next || typeof next !== 'object' || !('auditEvents' in next)) return next;
+          const obj = next as { auditEvents?: AuditEvent[] };
+          if (!Array.isArray(obj.auditEvents)) return next;
+          return { ...obj, auditEvents: stampNewestAudit(obj.auditEvents, readAuditContext()) };
+        };
+        if (typeof partial === 'function') {
+          return rawSet(((state: AppState) => apply((partial as (s: AppState) => Partial<AppState>)(state))) as never, replace as never);
+        }
+        return rawSet(apply(partial) as never, replace as never);
       };
       return {
   currentLocationId: 'loc-lag-wh',
@@ -635,6 +645,14 @@ export const useAppStore = create<AppState>()(
       overrideAuthorized: !!priceOverrideAuthorized,
     });
     if (floorError) return { error: floorError };
+    const unsellable = items
+      .map((item) => {
+        const device = state.devices.find((d) => d.id === item.deviceId);
+        const error = unsellableDeviceError(device?.status);
+        return error ? `${error} (${device?.imei1 || item.deviceId})` : null;
+      })
+      .find(Boolean);
+    if (unsellable) return { error: unsellable };
     const matchedCustomer = state.customers.find((c) => phonesMatch(c.phone, customerPhone));
     const resolvedCustomerId = matchedCustomer?.id || customerId;
 
